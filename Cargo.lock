@@ -9618,6 +9618,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "turbopack-blood"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "turbopack-browser"
 version = "0.1.0"
 dependencies = [
