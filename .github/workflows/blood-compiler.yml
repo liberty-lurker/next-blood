@@ -36,3 +36,18 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --locked -p turbopack-blood --all-targets -- -D warnings -A deprecated
           git diff --exit-code HEAD
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 05b618214f505d5f7502e8ae2b05248c9ae7fdbe
+          path: inputs
+          persist-credentials: false
+          sparse-checkout: blood-handoff/probes
+      - name: Build HTTP binary via the Rust adapter, relocate and run
+        run: |
+          export BLOOD_PKG_CACHE="$RUNNER_TEMP/http-cache"
+          export BLOOD_TEST_PROBES="$PWD/inputs/blood-handoff/probes"
+          export BLOOD_TEST_NODE="$(command -v node)"
+          (cd "$BLOOD_TEST_PROBES/netprobe" && blood pkg fetch)
+          cp blood-probes/locked_http.rs turbopack/crates/turbopack-blood/tests/
+          cargo test --locked -p turbopack-blood --test locked_http -- --nocapture
+          git diff --exit-code HEAD
