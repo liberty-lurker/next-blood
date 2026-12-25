@@ -52,6 +52,14 @@ jobs:
           blood build --dev netprobe.main -o dev
           blood build --release netprobe.main -o release
           cmp package.lock "$GITHUB_WORKSPACE/blood-handoff/probes/netprobe/package.lock"
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          path: experiments
+          persist-credentials: false
+          sparse-checkout: blood-probes
+      - name: Verify grouped handlers and offline dependency changes
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node experiments/blood-probes/composition.mjs "$RUNNER_TEMP/probes/netprobe/package.lock"
       - name: Verify dev and release
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
