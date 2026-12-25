@@ -3,8 +3,12 @@
 //! The caller owns filesystem tracking and decides which declarations are entrypoints.
 //! A project owns one private writable compiler store. Never share it across generations.
 #![cfg(not(target_family = "wasm"))]
+#![feature(arbitrary_self_types)]
+#![feature(arbitrary_self_types_pointers)]
 
 mod process;
+mod sources;
+pub use sources::{SourceSet, StaleInputs, TrackedProject, source_set};
 #[cfg(test)]
 mod tests;
 
