@@ -9628,6 +9628,10 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "turbo-rcstr",
+ "turbo-tasks",
+ "turbo-tasks-backend",
+ "turbo-tasks-fs",
 ]
 
 [[package]]
