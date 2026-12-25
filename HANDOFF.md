@@ -1,10 +1,10 @@
 # Native Blood routes · Codex Cloud handoff
 
-**Resume at Phase 1, Linux baseline.** The owner approved the Phase 0 architecture. Run the existing Go controls against the untouched pin before making any Next.js implementation changes. There is no Blood integration in this tree yet. The Windows baseline is incomplete and has failures. No Linux build or test has run.
+**Resume at Phase 2.** The owner approved the architecture. The [unchanged Linux Go baseline](Phase-1.md) passed before implementation. The [Blood compiler and source tracking](Phase-2.md) now pass on Linux and Windows. No application-facing configuration or HTTP integration has shipped. Continue from [f662e5b](https://github.com/liberty-lurker/next-blood/commit/f662e5b06205acc37c28db32a12d40da65c36947).
 
-The owner asked the local agent to push this handoff and stop. Start the next session on [handoff/blood-routes](https://github.com/liberty-lurker/next-blood/tree/handoff/blood-routes) in the GitHub–Codex account's [fork](https://github.com/liberty-lurker/next-blood). Keep this branch as a reference. Do implementation work on [experiment/blood-routes](https://github.com/liberty-lurker/next-blood/tree/experiment/blood-routes) in the fork. Do not open an upstream PR.
+Start the next session on [handoff/blood-routes](https://github.com/liberty-lurker/next-blood/tree/handoff/blood-routes) in the GitHub–Codex account's [fork](https://github.com/liberty-lurker/next-blood). Keep this branch as a reference. Do implementation work on [experiment/blood-routes](https://github.com/liberty-lurker/next-blood/tree/experiment/blood-routes) in the fork. Do not open an upstream PR.
 
-**First Cloud check.** Select a writable Linux environment with this fork attached. A previous Cloud preflight found read-only storage, 7.5 GiB free, 2 CPUs and 8 GiB RAM. Loopback and subprocesses worked. Node and pnpm differed from the pins. Rust, Cargo, Clang and CMake were absent and the system `go` was a game. No build ran there. Check `df -h .`, `free -h` and the ability to create files before downloads. Prefer tens of GiB of free storage for the source build. Stop and report the environment if the checkout or tool directories are read-only. Do not infer a Go test failure from a setup failure.
+**Cloud prerequisites.** Select a writable Linux environment with this fork attached. A previous Cloud preflight found read-only storage, 7.5 GiB free, 2 CPUs and 8 GiB RAM. Loopback and subprocesses worked. Node and pnpm differed from the pins. Rust, Cargo, Clang and CMake were absent and the system `go` was a game. No build ran there. Check `df -h .`, `free -h` and the ability to create files before downloads. Prefer tens of GiB of free storage for the source build. Stop and report the environment if the checkout or tool directories are read-only. Do not infer a Go test failure from a setup failure.
 
 ## Objective and decisions
 
@@ -18,11 +18,11 @@ Implement opt-in, native App Router `app/**/route.blood` support in Next.js and 
 
 ### Research to retain
 
-The [approved design and file map](blood-handoff/Phase-0.md), [Go walkthrough](blood-handoff/Go-walkthrough.md), [Blood evidence](blood-handoff/Blood-capabilities.md), [parity matrix](blood-handoff/Parity.md), [review index](blood-handoff/Review-index.md) and [isolated probes](blood-handoff/probes/README.md) are historical Phase 0 materials. This handoff supersedes their requests for approval and pre-fork status. [go-baseline.yml](blood-handoff/go-baseline.yml) is an inactive, actionlint-checked draft. No CI run was created. Cloud can run the commands below directly without workflow credentials.
+The [approved design and file map](blood-handoff/Phase-0.md), [Go walkthrough](blood-handoff/Go-walkthrough.md), [Blood evidence](blood-handoff/Blood-capabilities.md), [parity matrix](blood-handoff/Parity.md), [review index](blood-handoff/Review-index.md) and [isolated probes](blood-handoff/probes/README.md) are historical Phase 0 materials. This handoff supersedes their requests for approval and pre-fork status. [go-baseline.yml](blood-handoff/go-baseline.yml) is an inactive, actionlint-checked draft. The [actual Ubuntu workflow](https://github.com/liberty-lurker/next-blood/actions/runs/51859857817) runs in its own CI branch. Cloud can run the commands below directly without workflow credentials.
 
-## What the previous session verified
+## Historical pre-implementation Windows results
 
-Windows used [96daeb14374d0ae98004e14974e508258635b5f2](https://github.com/vercel/next.js/commit/96daeb14374d0ae98004e14974e508258635b5f2). The earlier fork returned 404 during transfer. The configured GitHub–Codex identity now owns the fork linked above. Its experiment branch was created at the same pin. The handoff adds only this document and `blood-handoff/`. An earlier CI branch is unnecessary here. The development checkout was clean. A comment and whitespace change from native declaration generation was restored before E2E. No source, framework dependency, lockfile or upstream test changes were retained. The only included lock is for the isolated Blood HTTP probe.
+Windows used [96daeb14374d0ae98004e14974e508258635b5f2](https://github.com/vercel/next.js/commit/96daeb14374d0ae98004e14974e508258635b5f2). The earlier fork returned 404 during transfer. The configured GitHub–Codex identity now owns the fork linked above. Its experiment branch was created at the same pin. The handoff branch contains only research, probes and milestone records above the upstream pin. An earlier CI branch is unnecessary here. The development checkout was clean. A comment and whitespace change from native declaration generation was restored before E2E. No source, framework dependency, lockfile or upstream test changes were retained. The only included lock is for the isolated Blood HTTP probe.
 
 Windows x64 used Node 22.24.0 from the CI major, pnpm 12.23.0, Go 1.24.13, Rust nightly-2026-12-13 and the locally compiled MSVC native binding. Earlier Blood probes used Node 26.7.0, LLVM 20.1.8, VS 2022 tools and Windows SDK. Blood [v0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22) is pinned to `0d07ddcf89721ce27cff19f8a346029fc0f28937`. The banner's short ID differs from the source SHA.
 
@@ -47,7 +47,7 @@ Investigate the following before attributing failures to product behavior.
 
 ## Linux setup from a fresh Cloud checkout
 
-Use a glibc x86-64 host, preferably Ubuntu 24.04, with a Haswell or Zen class CPU or newer, glibc 2.27+, Clang 16+, C/C++ build tools, Rust via rustup, Bash, Git, loopback TCP, subprocesses and writable executable temporary storage. Allow substantial Rust build space and memory. The settings below limit parallelism. Use the Cloud setup phase for external downloads if task networking is restricted. GitHub, Rust distribution and crate sources, npm, Node, Go, Playwright and OS package mirrors must be reachable or cached. Isolated fixtures can require additional package downloads at test time. Keep caches outside the checkout. Do not commit credentials or machine paths.
+Ubuntu 24.04 succeeded on GitHub Actions. Use a glibc x86-64 host, preferably Ubuntu 24.04, with a Haswell or Zen class CPU or newer, glibc 2.27+, Clang 16+, C/C++ build tools, Rust via rustup, Bash, Git, loopback TCP, subprocesses and writable executable temporary storage. Allow substantial Rust build space and memory. The settings below limit parallelism. Use the Cloud setup phase for external downloads if task networking is restricted. GitHub, Rust distribution and crate sources, npm, Node, Go, Playwright and OS package mirrors must be reachable or cached. Isolated fixtures can require additional package downloads at test time. Keep caches outside the checkout. Do not commit credentials or machine paths.
 
 Run these blocks in the same Bash session. If the Cloud checkout already contains this handoff, start in its root. Otherwise clone it first.
 
@@ -56,19 +56,20 @@ git clone --filter=blob:none --single-branch --branch handoff/blood-routes https
 cd next-blood
 ```
 
-Preserve the notes outside the source tree before switching. On a shallow Cloud checkout with no remote, add the fork as origin if necessary. Check that origin identifies the correct fork before fetching. Stop and inspect any unexpected head or local changes. Never reset someone else's work. In checkout-only mode set `export CHECKOUT_ONLY=1` before this block and pre-stage tools, caches and the base commit during environment setup. If the local pin is missing, request a checkout including the parent. Set `LAB_PARENT` to a writable workspace directory outside the checkout if its parent is read-only.
+Preserve the notes outside the source tree before switching. On a shallow Cloud checkout with no remote, add the fork as origin if necessary. Check that origin identifies the correct fork before fetching. Stop and inspect any unexpected head or local changes. Never reset someone else's work. In checkout-only mode set `export CHECKOUT_ONLY=1` before this block and pre-stage tools, caches and the experiment commit during environment setup. If the local pin is missing, request a checkout including the experiment revision. Set `LAB_PARENT` to a writable workspace directory outside the checkout if its parent is read-only.
 
 ```bash
 set -euo pipefail
 BASE=96daeb14374d0ae98004e14974e508258635b5f2
 test -w .
 test -w "$(git rev-parse --git-dir)"
+REV=f662e5b06205acc37c28db32a12d40da65c36947
 LAB=$(mktemp -d "${LAB_PARENT:-..}/blood-lab.XXXXXXXX")
 LAB=$(cd "$LAB" && pwd)
-export LAB BASE
+export LAB BASE REV
 echo "Lab and log directory $LAB"
 test -z "$(git status --porcelain)"
-git archive HEAD HANDOFF.md blood-handoff | tar -x -C "$LAB"
+git archive HEAD HANDOFF.md Phase-1.md Phase-2.md blood-handoff | tar -x -C "$LAB"
 git remote get-url origin >/dev/null 2>&1 || git remote add origin https://github.com/liberty-lurker/next-blood.git
 git remote get-url upstream >/dev/null 2>&1 || git remote add upstream https://github.com/vercel/next.js.git
 git remote -v
@@ -78,17 +79,17 @@ case "$(git remote get-url origin)" in
 esac
 # In a checkout-only environment use the local pin. Never bypass network policy.
 if [[ "${CHECKOUT_ONLY:-0}" == 1 ]]; then
-  git cat-file -e "$BASE^{commit}"
+  git cat-file -e "$REV^{commit}"
 else
   git fetch origin refs/heads/experiment/blood-routes:refs/remotes/origin/experiment/blood-routes
-  test "$(git rev-parse origin/experiment/blood-routes)" = "$BASE"
+  test "$(git rev-parse origin/experiment/blood-routes)" = "$REV"
 fi
 if git show-ref --verify --quiet refs/heads/experiment/blood-routes; then
   git switch experiment/blood-routes
 else
-  git switch -c experiment/blood-routes "$BASE"
+  git switch -c experiment/blood-routes "$REV"
 fi
-test "$(git rev-parse HEAD)" = "$BASE"
+test "$(git rev-parse HEAD)" = "$REV"
 test -z "$(git status --porcelain)"
 cat AGENTS.md README.md rust-toolchain.toml
 uname -m
@@ -133,7 +134,20 @@ rustc -V
 clang --version
 ```
 
-## Phase 1 controls and decision
+## Resume the compiler tests
+
+Keep the original upstream SHA in `BASE` for comparison. The experiment tip is `REV`. Verify it and inspect the work already committed before editing. If a newer commit is present, review it first. Do not reset it.
+
+```bash
+git log -2 --oneline
+export PATH="$LAB/compiler:$PATH" BLOOD_STD_STORE="$LAB/compiler/std-store"
+blood -V
+cargo test --locked -p turbopack-blood --no-fail-fast
+cargo clippy --locked -p turbopack-blood --all-targets -- -D warnings -A deprecated
+cargo fmt --all -- --check
+```
+
+## Framework rebuild and regression controls
 
 Build the binding explicitly to avoid falling back to a published package. Windows used `pnpm swc-build-native`. The package command below avoids the additional declaration refresh. Use a clean checkout and record any generated diff. Install browser system libraries in the image if needed with `pnpm exec playwright install-deps chromium`.
 
@@ -174,7 +188,7 @@ git diff --exit-code HEAD
 test "$failed" = 0
 ```
 
-Repeat the Blood experiments outside the checkout. The initial fetch requires network access. The HTTP client prints several observations separately from its assertions. Compare stdout with the probe README, including the disconnect hook. These commands are proposed Linux reproduction steps, with Windows results recorded above.
+To reproduce the completed standalone controls, repeat the Blood experiments outside the checkout. The initial fetch requires network access. The HTTP client prints several observations separately from its assertions. Compare stdout with the probe README, including the disconnect hook. These commands are proposed Linux reproduction steps, with Windows results recorded above.
 
 ```bash
 (
@@ -203,9 +217,9 @@ Repeat the Blood experiments outside the checkout. The initial fetch requires ne
 )
 ```
 
-## After a passing baseline
+## Remaining milestones
 
-1. Report the Phase 1 diff, decisions, actual results, limitations and deviations. Preserve logs outside Git. Follow repository AGENTS.md and read ancestor README files. Start `pnpm --filter=next dev` in a second terminal before changing Next source. Use `pnpm new-test` for new test fixtures.
-2. Resolve Phase 0 compiler and isolation experiments first. Add compiler tasks and tests in a small commit. Next connect discovery, diagnostics and output, then supervised execution. Keep the public flag inaccessible until support is coherent. Rebuild Rust changes with `pnpm build-all`. Recheck the actual native binary in use.
+1. The [Phase 1 report](Phase-1.md) and [compiler report](Phase-2.md) supersede the historical setup notes. Preserve logs outside Git. Read AGENTS.md and ancestor README files. Start `pnpm --filter=next dev` in a second terminal before editing Next source. Use `pnpm new-test` for framework fixtures.
+2. Complete dependency and toolchain tracking, bounded retries and final output validation. Test failures, stale results and persistence. Add native route discovery and diagnostics in Next.js, then typed dispatch and supervised execution with safe request metadata. Keep the flag unexposed until coherent. Rebuild native bindings before Next.js tests and verify the binding actually used.
 3. Port the Go test matrix incrementally. Include missing and invalid tools, disabled behavior, mixed TS/Go/Blood routes, conflicts, hot reload, negative inputs, cache restoration, concurrency, cancellation, streaming limitations, production relocation, standalone output and adapters. Run relevant Rust, unit, E2E, type, lint and formatting checks. Never suppress failures or weaken existing tests.
 4. Provide a minimal example and reproducible dev/build/start instructions. Maintain pins, decisions, parity and limitations, plus manual upstream and compiler upgrade procedures. Keep commits independently reviewable. Report the same five items after every milestone. Only claim capabilities observed in tests.
