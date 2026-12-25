@@ -1,0 +1,126 @@
+name: Pinned native Go baseline
+on:
+  push:
+    branches: [ci/go-baseline]
+permissions:
+  contents: read
+concurrency:
+  group: pinned-go-baseline
+  cancel-in-progress: true
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    env:
+      CARGO_BUILD_JOBS: '3'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      GOMAXPROCS: '4'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 96daeb14374d0ae98004e14974e508258635b5f2
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: '1.24.13'
+          cache: false
+      - name: Compile and run native Go controls
+        run: |
+          test "$(git rev-parse HEAD)" = "96daeb14374d0ae98004e14974e508258635b5f2"
+          go version
+          rustc --version
+          bash .github/actions/warm-go-build-cache/warm.sh "$(go env GOCACHE)"
+          cargo test --locked -p turbopack-go --no-fail-fast -- --test-threads=1
+      - name: Verify clean checkout
+        if: always()
+        run: git diff --exit-code HEAD
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      TURBO_TELEMETRY_DISABLED: '1'
+      CARGO_BUILD_JOBS: '3'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      GOMAXPROCS: '4'
+      GOTOOLCHAIN: local
+      BASE: 96daeb14374d0ae98004e14974e508258635b5f2
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 96daeb14374d0ae98004e14974e508258635b5f2
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: '1.24.13'
+          cache: false
+      - name: Verify checkout and tools
+        run: |
+          test "$(git rev-parse HEAD)" = "$BASE"
+          git diff --exit-code
+          df -h .
+          go version
+          rustc --version
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz
+          echo 'd97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2  node-v22.24.0-linux-x64.tar.xz' | sha256sum --check
+          tar xf node-v22.24.0-linux-x64.tar.xz
+          export PATH="$PWD/node-v22.24.0-linux-x64/bin:$PATH"
+          echo "$PWD/node-v22.24.0-linux-x64/bin" >> "$GITHUB_PATH"
+          npm install -g --prefix "$PWD/node-v22.24.0-linux-x64" pnpm@12.23.0
+          node --version
+          pnpm --version
+      - name: Build pinned native binding and framework
+        id: framework
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @next/swc build-native
+          test -s packages/next-swc/native/next-swc.linux-x64-gnu.node
+          echo "NEXT_TEST_NATIVE_DIR=$PWD/packages/next-swc/native" >> "$GITHUB_ENV"
+          pnpm build --filter=next
+          git diff --exit-code
+          df -h .
+      - name: Warm the route compiler cache
+        run: bash .github/actions/warm-go-build-cache/warm.sh "$(go env GOCACHE)"
+      - name: Next unit controls
+        if: ${{ !cancelled() && steps.framework.outcome == 'success' }}
+        run: pnpm exec jest --runInBand test/unit/app-dir/native-route-go-discovery test/unit/app-dir/native-route-runtime test/unit/body-streams.test.ts test/unit/turbopack-client-observation
+      - name: Browser dependency
+        if: ${{ !cancelled() && steps.framework.outcome == 'success' }}
+        id: chromium
+        run: pnpm exec playwright install chromium
+      - name: Development
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
+        run: pnpm test-dev-turbo test/e2e/app-dir/native-route-go/
+      - name: Production
+        if: ${{ !cancelled() && steps.framework.outcome == 'success' }}
+        run: pnpm test-start-turbo test/e2e/app-dir/native-route-go/
+      - name: Verify no tracked changes
+        if: always()
+        run: |
+          git status --short
+          git diff --exit-code
+  blood-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify the pinned Blood release on Linux
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLo compiler.tgz https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-linux-x86_64.tar.gz
+          echo 'f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b  compiler.tgz' | sha256sum --check
+          mkdir compiler
+          tar xzf compiler.tgz -C compiler
+          export BLOOD_STD_STORE="$PWD/compiler/std-store"
+          export PATH="$PWD/compiler:$PATH"
+          clang --version
+          blood -V
+          blood new smoke
+          cd smoke
+          blood check
+          blood test
+          blood build --release smoke.main -o program
+          ./program
