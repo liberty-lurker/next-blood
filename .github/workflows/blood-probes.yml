@@ -1,0 +1,71 @@
+name: Blood Linux controls
+on:
+  push:
+    branches: [ci/blood-probes]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 05b618214f505d5f7502e8ae2b05248c9ae7fdbe
+          persist-credentials: false
+          sparse-checkout: blood-handoff/probes
+      - name: Install verified binaries in temporary storage
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz
+          echo 'd97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2  node-v22.24.0-linux-x64.tar.xz' | sha256sum --check
+          tar xf node-v22.24.0-linux-x64.tar.xz
+          echo "$PWD/node-v22.24.0-linux-x64/bin" >> "$GITHUB_PATH"
+          curl -fsSLo compiler.tgz https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-linux-x86_64.tar.gz
+          echo 'f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b  compiler.tgz' | sha256sum --check
+          mkdir compiler
+          tar xzf compiler.tgz -C compiler
+          echo "$PWD/compiler" >> "$GITHUB_PATH"
+          echo "BLOOD_STD_STORE=$PWD/compiler/std-store" >> "$GITHUB_ENV"
+          echo "BLOOD_PKG_CACHE=$PWD/package-cache" >> "$GITHUB_ENV"
+          cp -R "$GITHUB_WORKSPACE/blood-handoff/probes" .
+      - name: Discover public signatures and check diagnostics
+        run: |
+          cd "$RUNNER_TEMP/probes"
+          blood -V
+          node -v
+          (cd probe && blood check)
+          node discovery.mjs
+          cd probe
+          blood test
+          blood lint
+      - name: Build the locked HTTP probe
+        if: ${{ !cancelled() }}
+        id: build
+        run: |
+          cd "$RUNNER_TEMP/probes/netprobe"
+          blood pkg fetch
+          blood pkg fetch --offline
+          export BLOOD_OFFLINE=1
+          blood check
+          blood lint
+          blood build --dev netprobe.main -o dev
+          blood build --release netprobe.main -o release
+          cmp package.lock "$GITHUB_WORKSPACE/blood-handoff/probes/netprobe/package.lock"
+      - name: Verify dev and release
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cd "$RUNNER_TEMP/probes"
+          for mode in dev release; do
+            node run.mjs netprobe/"$mode" | tee "$RUNNER_TEMP/$mode.txt"
+            grep -Fx 'close hook observed' "$RUNNER_TEMP/$mode.txt"
+          done
+      - name: Run relocated release without a compiler on PATH
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir relocated
+          cp probes/netprobe/release relocated/server
+          cd relocated
+          env -u BLOOD_STD_STORE -u BLOOD_PKG_CACHE PATH=/usr/bin:/bin "$(command -v node)" ../probes/run.mjs ./server | tee ../relocated.txt
+          grep -Fx 'close hook observed' ../relocated.txt
