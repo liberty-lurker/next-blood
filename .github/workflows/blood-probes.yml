@@ -77,3 +77,9 @@ jobs:
           cd relocated
           env -u BLOOD_STD_STORE -u BLOOD_PKG_CACHE PATH=/usr/bin:/bin "$(command -v node)" ../probes/run.mjs ./server | tee ../relocated.txt
           grep -Fx 'close hook observed' ../relocated.txt
+      - name: Hold two pull streams and an unfinished upload
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cp -R blood-handoff/probes/netprobe "$RUNNER_TEMP/overlap"
+          cd "$RUNNER_TEMP/overlap"
+          node "$GITHUB_WORKSPACE/experiments/blood-probes/overlap.mjs"
