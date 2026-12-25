@@ -1,0 +1,211 @@
+# Native Blood routes · Codex Cloud handoff
+
+**Resume at Phase 1, Linux baseline.** The owner approved the Phase 0 architecture. Run the existing Go controls against the untouched pin before making any Next.js implementation changes. There is no Blood integration in this tree yet. The Windows baseline is incomplete and has failures. No Linux build or test has run.
+
+The owner asked the local agent to push this handoff and stop. Start the next session on [handoff/blood-routes](https://github.com/liberty-lurker/next-blood/tree/handoff/blood-routes) in the GitHub–Codex account's [fork](https://github.com/liberty-lurker/next-blood). Keep this branch as a reference. Do implementation work on [experiment/blood-routes](https://github.com/liberty-lurker/next-blood/tree/experiment/blood-routes) in the fork. Do not open an upstream PR.
+
+**First Cloud check.** Select a writable Linux environment with this fork attached. A previous Cloud preflight found read-only storage, 7.5 GiB free, 2 CPUs and 8 GiB RAM. Loopback and subprocesses worked. Node and pnpm differed from the pins. Rust, Cargo, Clang and CMake were absent and the system `go` was a game. No build ran there. Check `df -h .`, `free -h` and the ability to create files before downloads. Prefer tens of GiB of free storage for the source build. Stop and report the environment if the checkout or tool directories are read-only. Do not infer a Go test failure from a setup failure.
+
+## Objective and decisions
+
+Implement opt-in, native App Router `app/**/route.blood` support in Next.js and Turbopack. Follow [the Go implementation](https://github.com/vercel/next.js/pull/100130) and the fixes in the pinned tree. Preserve TS, JS and Go routing. Aim for equivalent development, production, adapter and test behavior wherever demonstrated by Blood. This is an unofficial experiment.
+
+- Use `experimental.bloodRoutes` to match `experimental.goRoutes`. Keep the feature disabled by default. No Blood toolchain lookup, worker or tracing overhead for apps without an admitted Blood endpoint.
+- A focused `turbopack-blood` crate should handle discovery, compiler identity, tracked inputs, invalidation, cancellation and output validity. Next.js owns routing, templates, HTTP semantics, diagnostics and output. Avoid a generic language registry, plugins, TS proxy routes and independent services.
+- Start by proving a package per route directory. Use compiler signature data from the exact file, type-check generated references and preserve diagnostics. Use private staging, isolated mutable stores and a prepared offline dependency cache. Never mutate the application or publish stale binaries.
+- Reuse Next's supervised loopback transport with Blood-specific descriptors and authentication. Keep Go's protocol intact. Strip private metadata before handing requests to the app. Explicit HEAD and OPTIONS take precedence. Verify fallback HEAD, automatic sorted OPTIONS, 405, duplicate headers, binary bodies, parameters, cancellation and process retirement.
+- Target one executable per route in development and one shared Blood executable in production. Prove the latter before committing to the artifact layout. A per-route production fallback requires separate review. No hosted deployment claims, Pages Router, Edge, Blood RSC, compiler rewrite or automatic upstream sync.
+
+### Research to retain
+
+The [approved design and file map](blood-handoff/Phase-0.md), [Go walkthrough](blood-handoff/Go-walkthrough.md), [Blood evidence](blood-handoff/Blood-capabilities.md), [parity matrix](blood-handoff/Parity.md), [review index](blood-handoff/Review-index.md) and [isolated probes](blood-handoff/probes/README.md) are historical Phase 0 materials. This handoff supersedes their requests for approval and pre-fork status. [go-baseline.yml](blood-handoff/go-baseline.yml) is an inactive, actionlint-checked draft. No CI run was created. Cloud can run the commands below directly without workflow credentials.
+
+## What the previous session verified
+
+Windows used [96daeb14374d0ae98004e14974e508258635b5f2](https://github.com/vercel/next.js/commit/96daeb14374d0ae98004e14974e508258635b5f2). The earlier fork returned 404 during transfer. The configured GitHub–Codex identity now owns the fork linked above. Its experiment branch was created at the same pin. The handoff adds only this document and `blood-handoff/`. An earlier CI branch is unnecessary here. The development checkout was clean. A comment and whitespace change from native declaration generation was restored before E2E. No source, framework dependency, lockfile or upstream test changes were retained. The only included lock is for the isolated Blood HTTP probe.
+
+Windows x64 used Node 22.24.0 from the CI major, pnpm 12.23.0, Go 1.24.13, Rust nightly-2026-12-13 and the locally compiled MSVC native binding. Earlier Blood probes used Node 26.7.0, LLVM 20.1.8, VS 2022 tools and Windows SDK. Blood [v0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22) is pinned to `0d07ddcf89721ce27cff19f8a346029fc0f28937`. The banner's short ID differs from the source SHA.
+
+| Windows control                                     | Observed result                                                                                                                                                                                                                                                                                                                 |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Frozen install, Next build and native SWC build     | Passed. 12/12 JS tasks, native binding built from the pin. 10/10 isolated packing tasks passed. Chromium installed.                                                                                                                                                                                                             |
+| Rust turbopack-go library                           | 9 passed, 1 ignored upstream subprocess helper. The process cleanup test passed.                                                                                                                                                                                                                                                |
+| Rust live and persistent                            | Live 20 passed, 3 failed. Persistent 2 passed. Combined exit 101.                                                                                                                                                                                                                                                               |
+| Next discovery, runtime, body and observation units | 5 suites, 50 passed.                                                                                                                                                                                                                                                                                                            |
+| Core native-route-go.test.ts, development           | 11/11 passed on warm retry.                                                                                                                                                                                                                                                                                                     |
+| Core native-route-go.test.ts, production            | Build succeeded. 13 passed, 3 failed on warm retry.                                                                                                                                                                                                                                                                             |
+| Complete directory, dev and start                   | Incomplete logs, no aggregate result. Dev diagnostics passed. Dev lifecycle failed while draining a removed route with `kill ESRCH`. Production adapter and lifecycle suites passed. Rerun both entire directories.                                                                                                             |
+| Linux                                               | WSL2 failed with HCS_E_HYPERV_NOT_INSTALLED. Firmware virtualization was off. Workflow upload returned HTTP 404 and the CLI lacked workflow scope. Linux archives were staged locally, including checksum-verified Blood. QEMU was extracted but no guest ran. No Windows build cache or local tool binaries transfer to Cloud. |
+
+The first isolated dev and start fixture installations exceeded the unchanged 240-second Jest setup timeout. Both completed after roughly six minutes. Repeating the same tests using the populated cache resolved setup. The Windows E2E commands used `pnpm exec bash scripts/run-jest.sh --mode=dev --bundler=turbo --headless --` or `--mode=start` with the paths below. For the core suite append `--runTestsByPath test/e2e/app-dir/native-route-go/native-route-go.test.ts`.
+
+Investigate the following before attributing failures to product behavior.
+
+- In `turbopack/crates/turbopack-go/tests/live.rs` at lines 1669, 1842 and 2950, `generated_entry_imports_source_directory_as_package`, `go_mod_without_module_path_is_reported` and `generated_entry_imports_several_source_directories_as_packages` expected canonical Windows paths. Actual diagnostics contained the expected Go errors with different path prefixes or separators. Both package cases reproduced in isolation. Confirm on Linux without normalizing assertions.
+- In production the internal-header and transient-startup cases hit an undefined child process at `test/lib/next-modes/base.ts:926` during stop. The relocation case subsequently reported that Next.js was unavailable. A teardown race is a hypothesis. Rerun the failing tests individually if needed.
+- Blood probes demonstrated locked dependencies, method discovery, binary uploads, concurrent requests, repeated cookies, an early response chunk, disconnect observation, stdin shutdown and a relocated release binary on Windows. The tested callback receives a complete upload. Incremental request streaming remains unresolved. OPTIONS returned 405 in the raw probe. The raw request buffer can expose private transport fields. Verify sanitization, signature provenance, dependency closure, store isolation and shared production packaging before advertising support.
+
+## Linux setup from a fresh Cloud checkout
+
+Use a glibc x86-64 host, preferably Ubuntu 24.04, with a Haswell or Zen class CPU or newer, glibc 2.27+, Clang 16+, C/C++ build tools, Rust via rustup, Bash, Git, loopback TCP, subprocesses and writable executable temporary storage. Allow substantial Rust build space and memory. The settings below limit parallelism. Use the Cloud setup phase for external downloads if task networking is restricted. GitHub, Rust distribution and crate sources, npm, Node, Go, Playwright and OS package mirrors must be reachable or cached. Isolated fixtures can require additional package downloads at test time. Keep caches outside the checkout. Do not commit credentials or machine paths.
+
+Run these blocks in the same Bash session. If the Cloud checkout already contains this handoff, start in its root. Otherwise clone it first.
+
+```bash
+git clone --filter=blob:none --single-branch --branch handoff/blood-routes https://github.com/liberty-lurker/next-blood.git
+cd next-blood
+```
+
+Preserve the notes outside the source tree before switching. On a shallow Cloud checkout with no remote, add the fork as origin if necessary. Check that origin identifies the correct fork before fetching. Stop and inspect any unexpected head or local changes. Never reset someone else's work. In checkout-only mode set `export CHECKOUT_ONLY=1` before this block and pre-stage tools, caches and the base commit during environment setup. If the local pin is missing, request a checkout including the parent. Set `LAB_PARENT` to a writable workspace directory outside the checkout if its parent is read-only.
+
+```bash
+set -euo pipefail
+BASE=96daeb14374d0ae98004e14974e508258635b5f2
+test -w .
+test -w "$(git rev-parse --git-dir)"
+LAB=$(mktemp -d "${LAB_PARENT:-..}/blood-lab.XXXXXXXX")
+LAB=$(cd "$LAB" && pwd)
+export LAB BASE
+echo "Lab and log directory $LAB"
+test -z "$(git status --porcelain)"
+git archive HEAD HANDOFF.md blood-handoff | tar -x -C "$LAB"
+git remote get-url origin >/dev/null 2>&1 || git remote add origin https://github.com/liberty-lurker/next-blood.git
+git remote get-url upstream >/dev/null 2>&1 || git remote add upstream https://github.com/vercel/next.js.git
+git remote -v
+case "$(git remote get-url origin)" in
+  https://github.com/liberty-lurker/next-blood|https://github.com/liberty-lurker/next-blood.git) ;;
+  *) echo "Inspect the checkout origin before continuing" >&2; exit 1 ;;
+esac
+# In a checkout-only environment use the local pin. Never bypass network policy.
+if [[ "${CHECKOUT_ONLY:-0}" == 1 ]]; then
+  git cat-file -e "$BASE^{commit}"
+else
+  git fetch origin refs/heads/experiment/blood-routes:refs/remotes/origin/experiment/blood-routes
+  test "$(git rev-parse origin/experiment/blood-routes)" = "$BASE"
+fi
+if git show-ref --verify --quiet refs/heads/experiment/blood-routes; then
+  git switch experiment/blood-routes
+else
+  git switch -c experiment/blood-routes "$BASE"
+fi
+test "$(git rev-parse HEAD)" = "$BASE"
+test -z "$(git status --porcelain)"
+cat AGENTS.md README.md rust-toolchain.toml
+uname -m
+df -h .
+```
+
+Install missing prerequisites in the Cloud image. Run apt as root or with sudo. Use the image's rustup if installed. The downloaded Linux binaries below are pinned. Check versions before building.
+
+```bash
+SUDO=()
+if (( EUID != 0 )); then SUDO=(sudo); fi
+"${SUDO[@]}" apt-get update
+"${SUDO[@]}" apt-get install -y build-essential clang lld cmake pkg-config libssl-dev python3 git curl ca-certificates xz-utils unzip
+if ! command -v rustup >/dev/null; then
+  curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o "$LAB/rustup.sh"
+  sh "$LAB/rustup.sh" -y --profile minimal --default-toolchain none --no-modify-path
+  . "$HOME/.cargo/env"
+fi
+rustup toolchain install nightly-2026-12-13 --profile minimal --component rustfmt,clippy,rust-analyzer,miri
+(
+  cd "$LAB"
+  curl -fsSL https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz -o node.tar.xz
+  curl -fsSL https://go.dev/dl/go1.24.13.linux-amd64.tar.gz -o go.tgz
+  curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-linux-x86_64.tar.gz -o blood.tgz
+  echo 'd97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2  node.tar.xz' | sha256sum -c -
+  echo '1fc94b57134d51669c72173ad5d49fd62afb0f1db9bf3f798fd98ee423f8d730  go.tgz' | sha256sum -c -
+  echo 'f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b  blood.tgz' | sha256sum -c -
+  tar xf node.tar.xz
+  tar xzf go.tgz
+  mkdir compiler
+  tar xzf blood.tgz -C compiler
+)
+export PATH="$LAB/node-v22.24.0-linux-x64/bin:$LAB/go/bin:$PATH"
+npm install --global --prefix "$LAB/node-v22.24.0-linux-x64" pnpm@12.23.0
+export NEXT_TELEMETRY_DISABLED=1 TURBO_TELEMETRY_DISABLED=1
+export GOTOOLCHAIN=local GOMAXPROCS=4 CARGO_BUILD_JOBS=3
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+node -v
+pnpm -v
+go version
+rustc -V
+clang --version
+```
+
+## Phase 1 controls and decision
+
+Build the binding explicitly to avoid falling back to a published package. Windows used `pnpm swc-build-native`. The package command below avoids the additional declaration refresh. Use a clean checkout and record any generated diff. Install browser system libraries in the image if needed with `pnpm exec playwright install-deps chromium`.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm --filter @next/swc build-native
+export NEXT_TEST_NATIVE_DIR="$PWD/packages/next-swc/native"
+test -s "$NEXT_TEST_NATIVE_DIR/next-swc.linux-x64-gnu.node"
+pnpm build --filter=next
+git diff --exit-code HEAD
+pnpm turbo run pack-for-isolated-tests --output-logs new-only --ui stream --concurrency=3
+pnpm exec playwright install chromium
+GITHUB_WORKSPACE="$PWD" bash .github/actions/warm-go-build-cache/warm.sh "$(go env GOCACHE)"
+```
+
+Run all controls and retain each exit code. The final check fails if any control fails. Keep the repository's test gates, assertions and timeouts unchanged. Diagnose failures on the clean pin. Report a blocker if the reference remains red.
+
+```bash
+failed=0
+control() {
+  local label=$1 status
+  shift
+  if "$@" 2>&1 | tee "$LAB/$label.log"; then
+    status=0
+  else
+    status=$?
+    failed=1
+  fi
+  printf '%s exit %s\n' "$label" "$status" | tee -a "$LAB/results.txt"
+}
+control library cargo test --locked -p turbopack-go --lib
+control integration cargo test --locked -p turbopack-go --test live --test persistent --no-fail-fast -- --test-threads=1
+control units pnpm exec jest --runInBand test/unit/app-dir/native-route-go-discovery test/unit/app-dir/native-route-runtime test/unit/body-streams.test.ts test/unit/turbopack-client-observation
+control dev pnpm test-dev-turbo test/e2e/app-dir/native-route-go/
+control start pnpm test-start-turbo test/e2e/app-dir/native-route-go/
+git status --short
+git diff --exit-code HEAD
+test "$failed" = 0
+```
+
+Repeat the Blood experiments outside the checkout. The initial fetch requires network access. The HTTP client prints several observations separately from its assertions. Compare stdout with the probe README, including the disconnect hook. These commands are proposed Linux reproduction steps, with Windows results recorded above.
+
+```bash
+(
+  export PATH="$LAB/compiler:$PATH" BLOOD_STD_STORE="$LAB/compiler/std-store"
+  export BLOOD_PKG_CACHE="$LAB/pkg-cache"
+  cd "$LAB/blood-handoff/probes"
+  blood -V
+  (cd probe && blood check)
+  node discovery.mjs
+  (cd probe && blood test && blood lint)
+  cd netprobe
+  blood pkg fetch
+  blood pkg fetch --offline
+  export BLOOD_OFFLINE=1
+  blood check
+  blood lint
+  blood build --dev netprobe.main -o dev
+  blood build --release netprobe.main -o release
+  cd ..
+  node run.mjs netprobe/dev
+  node run.mjs netprobe/release
+  mkdir "$LAB/relocated"
+  cp netprobe/release "$LAB/relocated/server"
+  NODE_BIN=$(command -v node)
+  env -u BLOOD_STD_STORE -u BLOOD_PKG_CACHE PATH=/usr/bin:/bin "$NODE_BIN" run.mjs "$LAB/relocated/server"
+)
+```
+
+## After a passing baseline
+
+1. Report the Phase 1 diff, decisions, actual results, limitations and deviations. Preserve logs outside Git. Follow repository AGENTS.md and read ancestor README files. Start `pnpm --filter=next dev` in a second terminal before changing Next source. Use `pnpm new-test` for new test fixtures.
+2. Resolve Phase 0 compiler and isolation experiments first. Add compiler tasks and tests in a small commit. Next connect discovery, diagnostics and output, then supervised execution. Keep the public flag inaccessible until support is coherent. Rebuild Rust changes with `pnpm build-all`. Recheck the actual native binary in use.
+3. Port the Go test matrix incrementally. Include missing and invalid tools, disabled behavior, mixed TS/Go/Blood routes, conflicts, hot reload, negative inputs, cache restoration, concurrency, cancellation, streaming limitations, production relocation, standalone output and adapters. Run relevant Rust, unit, E2E, type, lint and formatting checks. Never suppress failures or weaken existing tests.
+4. Provide a minimal example and reproducible dev/build/start instructions. Maintain pins, decisions, parity and limitations, plus manual upstream and compiler upgrade procedures. Keep commits independently reviewable. Report the same five items after every milestone. Only claim capabilities observed in tests.

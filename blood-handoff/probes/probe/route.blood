@@ -1,0 +1,7 @@
+namespace probe
+
+pub fn GET(input: str) -> str {
+    std.json.encode(input)
+}
+
+priv fn POST() -> u8 { 0 }
