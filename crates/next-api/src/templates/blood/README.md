@@ -21,7 +21,7 @@ This is an unofficial fork. Follow the [example](../../../../../examples/with-bl
 | Body lifecycle | The HTTP exchange buffers requests and returns one response. Disconnects close upstream transport. There is no public streaming callback or cooperative handler cancellation API yet. Large headers, URLs and bodies are subject to worker limits. |
 | Build          | Shared content-addressed production executable with native descriptors and file traces. No cross-compilation. Keep the server output together on a compatible host.                                                                                |
 | Development    | Tracked sibling files and recompilation. Compiler messages can include generated paths. No compiler hot swap or Go-style source frames.                                                                                                            |
-| Deployment     | Self-hosted Node server with Turbopack. Static export and adapters are rejected. Standalone relocation, hosted routing, proxy handlers and Switchyard direct dispatch have no Blood support claim.                                                 |
+| Deployment     | Self-hosted Node server with Turbopack. Static export and adapters are rejected. Relocated standalone output was tested on Windows x64. Hosted routing, proxy handlers and Switchyard direct dispatch remain outside the Blood integration.        |
 
 ## Recheck a change
 
