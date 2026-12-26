@@ -1,0 +1,4 @@
+namespace users
+
+pub fn helper() -> str { "v1" }
+pub fn DELETE() -> u8 { 1 }

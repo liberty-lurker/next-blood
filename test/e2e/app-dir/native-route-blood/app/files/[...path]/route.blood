@@ -1,0 +1,4 @@
+namespace files
+
+pub fn GET(req: http.Request) -> http.Response { http.Response.json(202, next.params(req)) }
+pub fn OPTIONS(_req: http.Request) -> http.Response { http.Response.status(200) }
