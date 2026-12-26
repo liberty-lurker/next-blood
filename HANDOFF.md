@@ -1,6 +1,6 @@
 # Native Blood routes · Codex Cloud handoff
 
-**Resume at Phase 2.** The owner approved the architecture. The [unchanged Linux Go baseline](Phase-1.md) passed before implementation. The [Blood compiler and source tracking](Phase-2.md) now pass on Linux and Windows. No application-facing configuration or HTTP integration has shipped. Continue from [f662e5b](https://github.com/liberty-lurker/next-blood/commit/f662e5b06205acc37c28db32a12d40da65c36947).
+**Resume with the remaining parity checks.** The owner approved the architecture. The [Linux Go baseline](Phase-1.md) and [compiler work](Phase-2.md) preceded the [native App Router implementation](https://github.com/liberty-lurker/next-blood/commit/8cd2888472e5248870a2da4cbd0360217e91385d). Use the [mixed-language example](https://github.com/liberty-lurker/next-blood/tree/8cd2888472e5248870a2da4cbd0360217e91385d/examples/with-blood-routes) and the [integration notes](https://github.com/liberty-lurker/next-blood/blob/8cd2888472e5248870a2da4cbd0360217e91385d/crates/next-api/src/templates/blood/README.md) in the fork. The current results and open gaps are recorded below.
 
 Start the next session on [handoff/blood-routes](https://github.com/liberty-lurker/next-blood/tree/handoff/blood-routes) in the GitHub–Codex account's [fork](https://github.com/liberty-lurker/next-blood). Keep this branch as a reference. Do implementation work on [experiment/blood-routes](https://github.com/liberty-lurker/next-blood/tree/experiment/blood-routes) in the fork. Do not open an upstream PR.
 
@@ -11,10 +11,10 @@ Start the next session on [handoff/blood-routes](https://github.com/liberty-lurk
 Implement opt-in, native App Router `app/**/route.blood` support in Next.js and Turbopack. Follow [the Go implementation](https://github.com/vercel/next.js/pull/100130) and the fixes in the pinned tree. Preserve TS, JS and Go routing. Aim for equivalent development, production, adapter and test behavior wherever demonstrated by Blood. This is an unofficial experiment.
 
 - Use `experimental.bloodRoutes` to match `experimental.goRoutes`. Keep the feature disabled by default. No Blood toolchain lookup, worker or tracing overhead for apps without an admitted Blood endpoint.
-- A focused `turbopack-blood` crate should handle discovery, compiler identity, tracked inputs, invalidation, cancellation and output validity. Next.js owns routing, templates, HTTP semantics, diagnostics and output. Avoid a generic language registry, plugins, TS proxy routes and independent services.
-- Start by proving a package per route directory. Use compiler signature data from the exact file, type-check generated references and preserve diagnostics. Use private staging, isolated mutable stores and a prepared offline dependency cache. Never mutate the application or publish stale binaries.
-- Reuse Next's supervised loopback transport with Blood-specific descriptors and authentication. Keep Go's protocol intact. Strip private metadata before handing requests to the app. Explicit HEAD and OPTIONS take precedence. Verify fallback HEAD, automatic sorted OPTIONS, 405, duplicate headers, binary bodies, parameters, cancellation and process retirement.
-- Target one executable per route in development and one shared Blood executable in production. Prove the latter before committing to the artifact layout. A per-route production fallback requires separate review. No hosted deployment claims, Pages Router, Edge, Blood RSC, compiler rewrite or automatic upstream sync.
+- The focused `turbopack-blood` crate handles discovery, compiler identity, tracked inputs, invalidation, cancellation and output validity. Next.js owns routing, templates, HTTP semantics, diagnostics and output. Avoid a generic language registry, plugins, TS proxy routes and independent services.
+- The initial implementation uses a private framework package with separate source directories, unique namespaces and the pinned HTTP lock. It rejects custom manifests. Separate user packages remain future work. Use compiler signature data from the exact file, type-check generated references and preserve diagnostics. Use private staging, isolated mutable stores and a prepared offline dependency cache. Never mutate the application or publish stale binaries.
+- Reuse Next's supervised loopback transport with Blood-specific descriptors and authentication. Keep Go's protocol intact. Strip client-supplied private metadata and redact the worker token before handler execution. The trusted dispatch fields are visible to handlers. Explicit HEAD and OPTIONS take precedence. Verify fallback HEAD, automatic sorted OPTIONS, 405, duplicate headers, binary bodies, parameters, cancellation and process retirement.
+- Development uses one executable per route. Production uses one shared executable and distinct trusted route IDs. A per-route production fallback requires separate review. No hosted deployment claims, Pages Router, Edge, Blood RSC, compiler rewrite or automatic upstream sync.
 
 ### Research to retain
 
@@ -63,7 +63,7 @@ set -euo pipefail
 BASE=96daeb14374d0ae98004e14974e508258635b5f2
 test -w .
 test -w "$(git rev-parse --git-dir)"
-REV=f662e5b06205acc37c28db32a12d40da65c36947
+REV=8cd2888472e5248870a2da4cbd0360217e91385d
 LAB=$(mktemp -d "${LAB_PARENT:-..}/blood-lab.XXXXXXXX")
 LAB=$(cd "$LAB" && pwd)
 export LAB BASE REV
@@ -157,6 +157,9 @@ pnpm --filter @next/swc build-native
 export NEXT_TEST_NATIVE_DIR="$PWD/packages/next-swc/native"
 test -s "$NEXT_TEST_NATIVE_DIR/next-swc.linux-x64-gnu.node"
 pnpm build --filter=next
+pnpm --filter @next/eslint-plugin-next build
+export BLOOD_PKG_CACHE="$LAB/next-http-cache"
+(cd crates/next-api/src/templates/blood && blood pkg fetch)
 git diff --exit-code HEAD
 pnpm turbo run pack-for-isolated-tests --output-logs new-only --ui stream --concurrency=3
 pnpm exec playwright install chromium
@@ -180,7 +183,10 @@ control() {
 }
 control library cargo test --locked -p turbopack-go --lib
 control integration cargo test --locked -p turbopack-go --test live --test persistent --no-fail-fast -- --test-threads=1
-control units pnpm exec jest --runInBand test/unit/app-dir/native-route-go-discovery test/unit/app-dir/native-route-runtime test/unit/body-streams.test.ts test/unit/turbopack-client-observation
+control units pnpm exec jest --runInBand test/unit/native-route-blood-discovery.test.ts test/unit/app-dir/native-route-go-discovery test/unit/app-dir/native-route-runtime test/unit/body-streams.test.ts test/unit/turbopack-client-observation
+control types pnpm test-types
+control blooddev pnpm test-dev-turbo test/e2e/app-dir/native-route-blood/
+control bloodstart pnpm test-start-turbo test/e2e/app-dir/native-route-blood/
 control dev pnpm test-dev-turbo test/e2e/app-dir/native-route-go/
 control start pnpm test-start-turbo test/e2e/app-dir/native-route-go/
 git status --short
@@ -217,9 +223,18 @@ To reproduce the completed standalone controls, repeat the Blood experiments out
 )
 ```
 
+## App Router milestones
+
+- [Native endpoints](https://github.com/liberty-lurker/next-blood/commit/bf13da528d8ebd2c24d46c0c96b93919f890c0df) add opt-in configuration, exact discovery, tracked sibling sources, compiler-selected public methods, conflict reporting, authenticated dispatch, native manifests and production traces. Blood uses a private POST transport. Read the original method and routed URL through the next namespace.
+- [Initial integration coverage](https://github.com/liberty-lurker/next-blood/commit/35e48b2181089598aafae4b23fe80b46ae8fd7ac) exposed double-encoded route parameters in both modes. [The fix](https://github.com/liberty-lurker/next-blood/commit/131f2fe0ab9952930086f19d0967143d6cb419fa) decodes the private field as a Blood JSON value before serialization. The original assertions passed unchanged.
+- [Error and worker tests](https://github.com/liberty-lurker/next-blood/commit/b84fe1cc118efbed3ce9da17836d4aa0199c7d89), [example and documentation](https://github.com/liberty-lurker/next-blood/commit/4a3f4d08521915dd86d12581e7ad501f8178bde9) and [lifecycle tests](https://github.com/liberty-lurker/next-blood/commit/8cd2888472e5248870a2da4cbd0360217e91385d) complete the first self-hosted path. These commits add no changes to the binding or runtime after the parameter fix.
+- Windows x64 passed all 54 unit checks, nine Blood Rust tests, the workspace format check, Blood Clippy, targeted Oxlint, the Next.js watch type check and root `pnpm test-types`. The first root run needed a build of the local ESLint plugin. In separate end-to-end runs 11 development cases and 11 production cases passed, counting each distinct case once per mode. The Windows test harness still logged the previously observed teardown exception at `base.ts:926` during production shutdown. It did not fail the assertions. The standalone test and explicit worker stdin EOF check passed independently.
+- An additional Windows run built the four-route example and verified five requests under `next start` with the compiler directories removed from PATH. Another run copied standalone output outside the repository and served a dynamic route from it.
+- [Ubuntu 24.04](https://github.com/liberty-lurker/next-blood/actions/runs/52017743045) built the binding and Next.js at [131f2fe0](https://github.com/liberty-lurker/next-blood/commit/131f2fe0ab9952930086f19d0967143d6cb419fa). All 54 units passed. Blood passed six dev and six production cases. The unchanged Go controls passed 44 dev and 34 production tests with two and eleven existing skips respectively, identical counts to the baseline. [Linux Rust validation](https://github.com/liberty-lurker/next-blood/actions/runs/52019681464) at 8cd28884 passed nine tests, workspace formatting and Blood Clippy. Windows additionally ran the diagnostics, authentication, recovery and standalone tests added after the Linux framework checkout.
+
 ## Remaining milestones
 
-1. The [Phase 1 report](Phase-1.md) and [compiler report](Phase-2.md) supersede the historical setup notes. Preserve logs outside Git. Read AGENTS.md and ancestor README files. Start `pnpm --filter=next dev` in a second terminal before editing Next source. Use `pnpm new-test` for framework fixtures.
-2. Complete dependency and toolchain tracking, bounded retries and final output validation. Test failures, stale results and persistence. Add native route discovery and diagnostics in Next.js, then typed dispatch and supervised execution with safe request metadata. Keep the flag unexposed until coherent. Rebuild native bindings before Next.js tests and verify the binding actually used.
-3. Port the Go test matrix incrementally. Include missing and invalid tools, disabled behavior, mixed TS/Go/Blood routes, conflicts, hot reload, negative inputs, cache restoration, concurrency, cancellation, streaming limitations, production relocation, standalone output and adapters. Run relevant Rust, unit, E2E, type, lint and formatting checks. Never suppress failures or weaken existing tests.
-4. Provide a minimal example and reproducible dev/build/start instructions. Maintain pins, decisions, parity and limitations, plus manual upstream and compiler upgrade procedures. Keep commits independently reviewable. Report the same five items after every milestone. Only claim capabilities observed in tests.
+1. Preserve the pinned upstream and Blood versions. Read AGENTS.md and ancestor README files. Start `pnpm --filter=next dev` in a second terminal before editing Next source. Use `pnpm new-test` for framework fixtures. Keep logs outside the repository.
+2. Extend source validation to the final output writer, cover races and stale results across persistent cache restarts, and improve diagnostics for generated dispatch calls. Revisit explicit multi-package projects with compatible grants and locks. Keep custom manifests rejected until tracked safely.
+3. Validate proxy rewrites and body replay, oversized payloads, sustained disconnects and process retirement during in-flight requests. Public handlers currently return one buffered HTTP response. The independent pull-stream experiments do not establish route-level streaming or cooperative cancellation. Recheck these before changing the handler API.
+4. Retain explicit adapter and static-export errors. Deployment adapters, direct Switchyard support and hosted execution have no support claim. Continue porting the Go matrix without weakening any existing tests. Report each milestone's decisions, tests, limitations and deviations.
