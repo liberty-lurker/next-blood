@@ -1,0 +1,5 @@
+namespace hello
+
+pub fn GET(_req: http.Request) -> http.Response {
+    http.Response.text(200, "Hello from Blood")
+}

@@ -1,0 +1,13 @@
+namespace users
+
+pub fn GET(req: http.Request) -> http.Response {
+    http.Response.json(200, next.params(req))
+        .with_header("X-Method", next.method(req))
+}
+
+pub fn POST(req: http.Request) -> http.Response {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_bytes(req.body_bytes())
+    http.Response.bytes(201, std.bytes.Bytes.into_vec(move bytes))
+        .with_header("X-Echo", req.header("x-test") ?? "missing")
+}
