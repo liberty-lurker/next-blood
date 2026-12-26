@@ -1,5 +1,7 @@
 namespace next
 
-pub fn params(req: http.Request) -> str { req.header("x-next-internal-blood-params") ?? "{}" }
+pub fn params(req: http.Request) -> std.json.Value {
+    std.json.decode<std.json.Value>(req.header("x-next-internal-blood-params") ?? "{}") ?? std.json.Value.Null
+}
 pub fn method(req: http.Request) -> str { req.header("x-next-internal-blood-method") ?? "" }
 pub fn url(req: http.Request) -> str { req.header("x-next-internal-blood-url") ?? "" }
