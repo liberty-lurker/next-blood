@@ -1,0 +1,99 @@
+namespace nextworker
+
+priv enum Active {
+    S0(events.GETState),
+}
+
+priv fn put(streams: std.sync.Mutex<Map<u64, Active>>, id: u64, move stream: Active) {
+    let pending: Option<Active> = .Some(move stream)
+    std.sync.Mutex.with<Map<u64, Active>, ()>(streams, |mut table: Map<u64, Active>| {
+        if std.mem.replace<Option<Active>>(mut pending, .None) is .Some(item) {
+            table.insert(id, move item)
+        }
+    })
+}
+
+priv fn take(streams: std.sync.Mutex<Map<u64, Active>>, id: u64) -> Option<Active> {
+    std.sync.Mutex.with<Map<u64, Active>, Option<Active>>(streams, |mut table: Map<u64, Active>| -> Option<Active> {
+        table.remove(id)
+    })
+}
+
+priv layer NextRoutes(token: str): http.Exchange needs { std.sys.Stdio } {
+    let streams: std.sync.Mutex<Map<u64, Active>> = std.sync.Mutex.new(Map.new<u64, Active>())
+    fn pull(meta: http.RequestMeta, _flight: http.FlightId, mut out: std.bytes.Bytes) -> http.PullStep {
+        let .Some(stream) = take(streams, meta.request_id) else { return .Abort }
+        match move stream {
+            .S0(state) => {
+                let step = events.GET_pull(mut state, mut out)
+                put(streams, meta.request_id, Active.S0(move state))
+                step
+            },
+        }
+    }
+
+    fn on_close(meta: http.RequestMeta, reason: http.StreamCloseReason) {
+        let .Some(stream) = take(streams, meta.request_id) else { return }
+        match move stream {
+            .S0(state) => events.GET_close(move state, reason),
+        }
+    }
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(http.Method.Head, "/next", 2)?
+        b.add(http.Method.Post, "/next", 1)?
+    }
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if (meta.route_id != 1 && meta.route_id != 2) || (req.header("x-next-internal-blood-token") ?? "") != token { return .Reply(http.Response.status(403)) }
+        let span = http.header(req.rx.view_of(), req.head, "x-next-internal-blood-token") catch {
+            std.NotFound {} => return .Reply(http.Response.status(403))
+        }
+        // Preserve the wire offsets while removing the private token from handler input.
+        let clean = std.bytes.Bytes.new()
+        clean.push_bytes(req.rx.view_of()[0..span.off.to_u64()])
+        clean.push_str("                                                                ")
+        clean.push_bytes(req.rx.view_of()[span.off.to_u64() + span.len.to_u64()..req.rx.len()])
+        req.rx = move clean
+        let route = req.header("x-matched-path") ?? ""
+        let method = req.header("x-next-internal-blood-dispatch") ?? ""
+        if route == "0" && method == "GET" {
+            let (head, state) = events.GET(req)
+            put(streams, meta.request_id, Active.S0(move state))
+            return .Pull { head }
+        }
+        if route == "0" && method == "POST" { return .Reply(events.POST(req)) }
+        .Reply(http.Response.status(405))
+    }
+}
+
+pub fn main() -> u8 {
+    let token = provide { std.sys.SystemEnv } { std.sys.Env.var("__NEXT_BLOOD_TOKEN") } ?? ""
+    if token.len != 64 { return 1 }
+    provide { std.sys.Host, std.tasks.PoolTasks, NextRoutes(token), http.Ticker.None, http.SseHub.None, http.WorkerLane.None, http.PipeLane.None } {
+        let (srv, h) = http.BoundServer.bind(http.ServerConfig { tick_ms: .Some(25) }) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("bind failed")
+                return 1
+            }
+        }
+        scope {
+            let stop = fork {
+                let buf = std.bytes.Bytes.new()
+                let _n = std.sys.Stdio.read_in(mut buf) ?? 0
+                h.shutdown()
+            }
+            std.sys.Stdio.write_out("NEXT_BLOOD_READY:${token}:${h.port()}\n") catch {
+                std.sys.IoError { .. } => {
+                    std.sys.Stdio.eprintln("stdout failed")
+                    h.shutdown()
+                }
+            }
+            let code: u8 = try { srv.run()?; 0u8 } catch {
+                std.sys.IoError { .. } => { std.sys.Stdio.eprintln("I/O error"); 2u8 },
+                _ => { std.sys.Stdio.eprintln("route conflict"); 3u8 },
+            }
+            stop.join_ok()
+            h.release()
+            code
+        }
+    }
+}

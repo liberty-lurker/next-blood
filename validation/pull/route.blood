@@ -1,0 +1,33 @@
+namespace events
+
+pub struct GETState {
+    pub id: str,
+    pub step: u64 = 0,
+}
+
+pub fn GET(req: http.Request) -> (http.ResponseHead, GETState) {
+    let id = req.header("x-id") ?? "default"
+    let head = http.ResponseHead.new(201).with_content_type("application/octet-stream") ?? http.ResponseHead.new(500)
+    (move head, GETState { id })
+}
+
+pub fn GET_pull(mut state: GETState, mut out: std.bytes.Bytes) -> http.PullStep {
+    if state.step == 0 {
+        state.step = 1
+        out.push_str(state.id)
+        return .Wait
+    }
+    if state.id == "end" {
+        out.push_str("-done")
+        return .Done
+    }
+    if state.id == "abort" { return .Abort }
+    .Wait
+}
+
+pub fn GET_close(move state: GETState, reason: http.StreamCloseReason) needs { std.sys.Stdio } {
+        let tag = std.text.show(reason)
+        std.sys.Stdio.eprintln("close ${state.id} ${tag} ${state.step}")
+}
+
+pub fn POST(_req: http.Request) -> http.Response { http.Response.ok("ok") }
