@@ -567,6 +567,8 @@ export interface DeprecatedConfig {
 export interface ExperimentalConfig {
   /** Enable native Go route handlers and proxies. Requires Turbopack. */
   goRoutes?: boolean
+  /** Enable experimental native route.blood handlers in Turbopack. */
+  bloodRoutes?: boolean
   /**
    * Nudge coding agents about security upgrades, stable releases, or Future Defaults.
    * `next dev` manages upgrade instructions in AGENTS.md using this policy.
@@ -2811,6 +2813,7 @@ export interface NextConfigRuntime {
   experimental: Pick<
     NextConfigComplete['experimental'],
     | 'goRoutes'
+    | 'bloodRoutes'
     | 'taint'
     | 'agentFeedback'
     | 'serverActions'
@@ -2938,6 +2941,7 @@ export function getNextConfigRuntime(
     externalBrowserRuntime: ex.externalBrowserRuntime,
 
     goRoutes: ex.goRoutes,
+    bloodRoutes: ex.bloodRoutes,
     trustHostHeader: ex.trustHostHeader,
     isExperimentalCompile: ex.isExperimentalCompile,
   } satisfies Requiredish<NextConfigRuntime['experimental']>

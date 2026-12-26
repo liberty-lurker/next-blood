@@ -1157,8 +1157,10 @@ export default class NextNodeServer extends BaseServer<
       addRequestMeta(req, 'match', match)
 
       if (
-        this.nextConfig.experimental.goRoutes &&
-        match.definition.kind === RouteKind.APP_ROUTE_GO
+        (this.nextConfig.experimental.goRoutes &&
+          match.definition.kind === RouteKind.APP_ROUTE_GO) ||
+        (this.nextConfig.experimental.bloodRoutes &&
+          match.definition.kind === RouteKind.APP_ROUTE_BLOOD)
       ) {
         if (this.dev) {
           await this.ensurePage({
@@ -1171,7 +1173,7 @@ export default class NextNodeServer extends BaseServer<
         }
         const entry = this.getAppPathsManifest()?.[match.definition.page]
         if (!entry) {
-          throw new InvariantError('Missing Go route manifest entry')
+          throw new InvariantError('Missing native route manifest entry')
         }
         if (!this.nativeRoutes) {
           const { NativeRouteManager } =
@@ -1188,7 +1190,8 @@ export default class NextNodeServer extends BaseServer<
           formatUrl({
             pathname: this.nextConfig.basePath + pathname,
             query,
-          })
+          }),
+          match.params
         )
         return true
       }

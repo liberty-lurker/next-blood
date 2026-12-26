@@ -8,7 +8,7 @@
 
 mod process;
 mod sources;
-pub use sources::{SourceSet, StaleInputs, TrackedProject, source_set};
+pub use sources::{SourceSet, StaleInputs, TrackedProject, route_sources, source_set};
 #[cfg(test)]
 mod tests;
 

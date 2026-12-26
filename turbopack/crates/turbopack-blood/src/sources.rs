@@ -14,6 +14,7 @@ use crate::{BuildMode, Function, Project, Toolchain, validate_path};
 #[turbo_tasks::value(shared)]
 #[derive(Clone, Debug)]
 pub struct SourceSet {
+    siblings_only: bool,
     directory: RcStr,
     files: BTreeMap<RcStr, RcStr>,
 }
@@ -30,6 +31,16 @@ fn excluded(name: &str) -> bool {
 /// outside generated outputs and caches. Never follow links out of this tree.
 #[turbo_tasks::function]
 pub async fn source_set(root: FileSystemPath) -> Result<Vc<SourceSet>> {
+    collect(root, false).await
+}
+
+/// Route handlers include sibling helpers, never child routes or generated stores.
+#[turbo_tasks::function]
+pub async fn route_sources(root: FileSystemPath) -> Result<Vc<SourceSet>> {
+    collect(root, true).await
+}
+
+async fn collect(root: FileSystemPath, siblings_only: bool) -> Result<Vc<SourceSet>> {
     let directory = to_sys_path(root.clone())
         .await?
         .context("Blood requires a disk filesystem")?;
@@ -41,11 +52,11 @@ pub async fn source_set(root: FileSystemPath) -> Result<Vc<SourceSet>> {
             bail!("missing Blood input directory: {}", folder.path)
         };
         for (name, entry) in entries {
-            if excluded(name) {
+            if excluded(name) || (siblings_only && !input(name)) {
                 continue;
             }
             match entry {
-                DirectoryEntry::Directory(child) => pending.push(child.clone()),
+                DirectoryEntry::Directory(child) if !siblings_only => pending.push(child.clone()),
                 DirectoryEntry::File(file) if input(name) => {
                     let path = root
                         .get_path_to(file)
@@ -68,12 +79,23 @@ pub async fn source_set(root: FileSystemPath) -> Result<Vc<SourceSet>> {
             }
         }
     }
-    ensure!(
-        files.contains_key("package.blood") || files.contains_key("workspace.blood"),
-        "expected package.blood or workspace.blood in {}",
-        root.path
-    );
+    if siblings_only {
+        ensure!(files.contains_key("route.blood"), "missing route.blood");
+        ensure!(
+            !["package.blood", "workspace.blood", "package.lock"]
+                .iter()
+                .any(|name| files.contains_key(*name)),
+            "route.blood uses the framework package. Custom manifests are unsupported"
+        );
+    } else {
+        ensure!(
+            files.contains_key("package.blood") || files.contains_key("workspace.blood"),
+            "expected package.blood or workspace.blood in {}",
+            root.path
+        );
+    }
     Ok(SourceSet {
+        siblings_only,
         directory: directory
             .to_str()
             .context("non-UTF-8 Blood directory")?
@@ -95,6 +117,10 @@ impl fmt::Display for StaleInputs {
 impl std::error::Error for StaleInputs {}
 
 impl SourceSet {
+    pub fn files(&self) -> &BTreeMap<RcStr, RcStr> {
+        &self.files
+    }
+
     /// Watch events can arrive after a process exits. Check the actual files instead
     /// of reading the same cached tasks again. No persistent build reuse occurs here.
     pub async fn validate(&self, cancel: &CancellationToken) -> Result<()> {
@@ -108,7 +134,7 @@ impl SourceSet {
             while let Some(entry) = listing.next_entry().await? {
                 let name = entry.file_name();
                 let name = name.to_str().context("non-UTF-8 Blood input")?;
-                if excluded(name) {
+                if excluded(name) || (self.siblings_only && !input(name)) {
                     continue;
                 }
                 let kind = entry.file_type().await?;

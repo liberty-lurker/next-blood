@@ -529,7 +529,10 @@ export function generateValidatorFile(
   )
   const appRouteHandlerValidations = generateValidations(
     Array.from(routesManifest.appRouteHandlers)
-      .filter((filePath) => !filePath.endsWith('route.go'))
+      .filter(
+        (filePath) =>
+          !filePath.endsWith('route.go') && !filePath.endsWith('route.blood')
+      )
       .sort(),
     'RouteHandlerConfig',
     routesManifest.filePathToRoute
@@ -780,7 +783,10 @@ export function generateValidatorFileStrict(
   )
   const appRouteHandlerValidations = generateValidations(
     Array.from(routesManifest.appRouteHandlers)
-      .filter((filePath) => !filePath.endsWith('route.go'))
+      .filter(
+        (filePath) =>
+          !filePath.endsWith('route.go') && !filePath.endsWith('route.blood')
+      )
       .sort(),
     'RouteHandlerConfig',
     routesManifest.filePathToRoute

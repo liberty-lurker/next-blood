@@ -173,6 +173,7 @@ impl Asset for RouteBundleStatsAsset {
                 // Route handlers and API routes ship no client JS.
                 Route::AppRoute { .. }
                 | Route::AppGoRoute { .. }
+                | Route::AppBloodRoute { .. }
                 | Route::PageApi { .. }
                 | Route::Conflict => continue,
             };

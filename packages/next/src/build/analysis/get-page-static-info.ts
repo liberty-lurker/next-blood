@@ -650,9 +650,13 @@ export async function getAppPageStaticInfo({
   isDev,
   page,
 }: GetPageStaticInfoParams): Promise<AppPageStaticInfo> {
-  if (/(?:^|[\\/])route\.go$/.test(pageFilePath)) {
+  if (/(?:^|[\\/])route\.(?:go|blood)$/.test(pageFilePath)) {
     if (!process.env.TURBOPACK)
-      throw new Error('route.go requires Turbopack; remove --webpack')
+      throw new Error(
+        pageFilePath.endsWith('.blood')
+          ? 'route.blood requires Turbopack; remove --webpack'
+          : 'route.go requires Turbopack; remove --webpack'
+      )
     return {
       type: PAGE_TYPES.APP,
       config: { dynamic: 'force-dynamic' },

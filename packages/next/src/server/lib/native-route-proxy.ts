@@ -40,7 +40,8 @@ export function proxyNativeRequest(
   res: ServerResponse,
   url: string,
   target: { port: number; agent: Agent; token: string },
-  route: string
+  route: string,
+  blood?: { method: string; params: string }
 ): Promise<void> {
   const { headers, hasBody } = prepareNativeRequestHeaders(
     req,
@@ -52,15 +53,29 @@ export function proxyNativeRequest(
   if (headers['content-length'] === undefined && hasBody) {
     headers['transfer-encoding'] = 'chunked'
   }
-  headers['x-next-internal-go-token'] = target.token
+  if (blood) {
+    // These private fields are inserted only after stripping untrusted copies.
+    // The Blood listener has one fixed ingress. Next already matched the URL.
+    headers['x-next-internal-blood-token'] = target.token
+    headers['x-next-internal-blood-method'] = req.method ?? 'GET'
+    headers['x-next-internal-blood-dispatch'] = blood.method
+    headers['x-next-internal-blood-url'] = nativeRouteHeaderValue(url)
+    headers['x-next-internal-blood-params'] = nativeRouteHeaderValue(
+      blood.params
+    )
+  } else {
+    headers['x-next-internal-go-token'] = target.token
+  }
   headers[NATIVE_ROUTE_HEADER] = nativeRouteHeaderValue(route)
   return new Promise<void>((resolve, reject) => {
     const upstream = request({
       hostname: '127.0.0.1',
       port: target.port,
       agent: target.agent,
-      method: req.method,
-      path: url,
+      method: blood ? 'POST' : req.method,
+      path: blood
+        ? '/next' + (url.includes('?') ? url.slice(url.indexOf('?')) : '')
+        : url,
       headers,
     })
     const cancel = () => {

@@ -462,6 +462,7 @@ export async function handleRouteType({
       break
     }
     case 'app-route':
+    case 'app-route-blood':
     case 'app-route-go': {
       const key = getEntryKey('app', 'server', page)
 
@@ -726,6 +727,7 @@ export async function handleEntrypoints({
         break
       }
       case 'app-route':
+      case 'app-route-blood':
       case 'app-route-go': {
         currentEntrypoints.app.set(route.originalName, route)
         break

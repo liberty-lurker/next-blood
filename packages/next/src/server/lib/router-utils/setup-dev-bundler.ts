@@ -8,6 +8,7 @@ import type { NextJsHotReloaderInterface } from '../../dev/hot-reloader-types'
 import type { AppPageRouteDefinition } from '../../route-definitions/app-page-route-definition'
 import type { AppRouteRouteDefinition } from '../../route-definitions/app-route-route-definition'
 import type { AppGoRouteRouteDefinition } from '../../route-definitions/app-go-route-route-definition'
+import type { AppBloodRouteRouteDefinition } from '../../route-definitions/app-blood-route-route-definition'
 import type { LocaleRouteDefinition } from '../../route-definitions/locale-route-definition'
 
 import { createDefineEnv } from '../../../build/swc'
@@ -788,9 +789,11 @@ async function startWatcher(
         let pageName = absolutePathToPage(fileName, {
           dir: isAppPath ? appDir! : pagesDir!,
           extensions:
-            fileName.endsWith('route.go') && isAppPath
-              ? ['go']
-              : nextConfig.pageExtensions,
+            fileName.endsWith('route.blood') && isAppPath
+              ? ['blood']
+              : fileName.endsWith('route.go') && isAppPath
+                ? ['go']
+                : nextConfig.pageExtensions,
           keepIndex: isAppPath,
           pagesType: isAppPath ? PAGE_TYPES.APP : PAGE_TYPES.PAGES,
         })
@@ -1325,19 +1328,25 @@ async function startWatcher(
         }),
         ...appRouteHandlers.map(({ route, page, filePath }) => {
           return {
-            kind: filePath.endsWith('.go')
-              ? RouteKind.APP_ROUTE_GO
-              : RouteKind.APP_ROUTE,
+            kind: filePath.endsWith('.blood')
+              ? RouteKind.APP_ROUTE_BLOOD
+              : filePath.endsWith('.go')
+                ? RouteKind.APP_ROUTE_GO
+                : RouteKind.APP_ROUTE,
             pathname: route,
             page,
             bundlePath: path.posix.join('app', normalizePagePath(page)),
             filename: filePath,
-          } satisfies AppRouteRouteDefinition | AppGoRouteRouteDefinition
+          } satisfies
+            | AppRouteRouteDefinition
+            | AppGoRouteRouteDefinition
+            | AppBloodRouteRouteDefinition
         }),
       ] satisfies Array<
         | AppPageRouteDefinition
         | AppRouteRouteDefinition
         | AppGoRouteRouteDefinition
+        | AppBloodRouteRouteDefinition
       >
 
       opts.fsChecker.setRouteDefinitions('pageFile', pageRouteDefinitions)

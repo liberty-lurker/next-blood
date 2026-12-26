@@ -903,6 +903,13 @@ impl AppProject {
     }
 
     #[turbo_tasks::function]
+    pub async fn has_blood_routes(self: Vc<Self>) -> Result<Vc<bool>> {
+        Ok(Vc::cell(self.app_entrypoints().await?.values().any(
+            |entry| matches!(entry, AppEntrypoint::AppBloodRoute { .. }),
+        )))
+    }
+
+    #[turbo_tasks::function]
     pub async fn route_keys(self: Vc<Self>) -> Result<Vc<Vec<RcStr>>> {
         let app_entrypoints = self.app_entrypoints();
         Ok(Vc::cell(
@@ -1134,9 +1141,31 @@ pub async fn app_entry_point_to_route(
                 })
                 .collect(),
         ),
+        AppEntrypoint::AppBloodRoute { page, path, .. } => {
+            if !*app_project.project().next_config().blood_routes().await? {
+                NativeRouteIssue {
+                    source: None,
+                    path: path.clone(),
+                    message: rcstr!("route.blood requires experimental.bloodRoutes: true"),
+                }
+                .resolved_cell()
+                .emit();
+            }
+            Route::AppBloodRoute {
+                original_name: page.to_string().into(),
+                endpoint: ResolvedVc::upcast(
+                    blood::BloodEndpoint {
+                        project: app_project.project().to_resolved().await?,
+                        path,
+                        page,
+                    }
+                    .resolved_cell(),
+                ),
+            }
+        }
         AppEntrypoint::AppGoRoute { page, path, .. } => {
             if !*app_project.project().next_config().go_routes().await? {
-                GoRouteIssue {
+                NativeRouteIssue {
                     source: None,
                     path: path.clone(),
                     message: rcstr!("route.go requires experimental.goRoutes: true"),
@@ -1192,6 +1221,8 @@ enum GoEndpointKind {
     Route { page: AppPage },
     Proxy,
 }
+
+mod blood;
 
 #[turbo_tasks::value(shared)]
 struct GoEndpoint {
@@ -1577,7 +1608,7 @@ mod go_package_alias_tests {
 }
 
 #[turbo_tasks::value]
-struct GoRouteIssue {
+struct NativeRouteIssue {
     path: FileSystemPath,
     message: RcStr,
     source: Option<IssueSource>,
@@ -1585,7 +1616,7 @@ struct GoRouteIssue {
 
 #[async_trait]
 #[turbo_tasks::value_impl]
-impl Issue for GoRouteIssue {
+impl Issue for NativeRouteIssue {
     fn stage(&self) -> IssueStage {
         IssueStage::CodeGen
     }
@@ -2168,7 +2199,7 @@ async fn go_package_failure(
         } else {
             None
         };
-        GoRouteIssue {
+        NativeRouteIssue {
             path: path.clone(),
             message: message.clone(),
             source,
@@ -2597,7 +2628,7 @@ async fn go_routes_bundle(project: ResolvedVc<Project>) -> Result<Vc<GoRoutesBun
         if let Some(other) = alias_owners.insert(alias.clone(), path) {
             duplicate_alias = true;
             for owner in [other, path] {
-                GoRouteIssue {
+                NativeRouteIssue {
                     source: None,
                     path: owner.clone(),
                     message: format!(
@@ -2627,7 +2658,7 @@ async fn go_routes_bundle(project: ResolvedVc<Project>) -> Result<Vc<GoRoutesBun
         let (import, shims) = go_internal_shims(&module_path, &alias)?;
         for (file, source) in shims {
             if let Err(error) = insert_go_shim(&mut shim_files, file, source, &package.route_id) {
-                GoRouteIssue {
+                NativeRouteIssue {
                     source: None,
                     path: path.clone(),
                     message: error.to_string().into(),
@@ -2742,7 +2773,7 @@ async fn go_routes_bundle(project: ResolvedVc<Project>) -> Result<Vc<GoRoutesBun
                 attributed = packages.iter().map(|(path, _)| path.clone()).collect();
             }
             for path in attributed {
-                GoRouteIssue {
+                NativeRouteIssue {
                     source: None,
                     path,
                     message: message.clone(),
@@ -2822,7 +2853,7 @@ impl Endpoint for GoEndpoint {
             )
         };
         if !*project.next_config().go_routes().await? {
-            GoRouteIssue {
+            NativeRouteIssue {
                 source: None,
                 path: this.path.clone(),
                 message: if is_proxy {
@@ -2836,7 +2867,7 @@ impl Endpoint for GoEndpoint {
             return native_failed(None).await;
         }
         if is_proxy && let Some(message) = go_proxy_unsupported_reason(*project).await? {
-            GoRouteIssue {
+            NativeRouteIssue {
                 source: None,
                 path: this.path.clone(),
                 message,
@@ -2966,7 +2997,7 @@ impl Endpoint for GoEndpoint {
                     if let Some(message) =
                         emit_go_compiler_issues(&project_root, &module_root, message).await?
                     {
-                        GoRouteIssue {
+                        NativeRouteIssue {
                             source: None,
                             path: this.path.clone(),
                             message,

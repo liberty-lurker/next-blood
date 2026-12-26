@@ -390,13 +390,13 @@ async fn get_directory_tree_internal(
                     && let Some(priority) = page_extensions_value
                         .iter()
                         .position(|e| e == ext)
-                        .or_else(|| (basename == "route.go").then_some(usize::MAX))
+                        .or_else(|| (matches!(basename.as_str(), "route.go" | "route.blood")).then_some(usize::MAX))
                 {
                     // Diagnose mixed native and JavaScript handlers even when extension priority
                     // would otherwise discard one of them.
                     if stem == "route"
                         && let Some(existing) = &modules.route
-                        && (ext == "go" || existing.path.ends_with(".go"))
+                        && (matches!(ext, "go" | "blood") || existing.path.ends_with(".go") || existing.path.ends_with(".blood"))
                     {
                         DirectoryTreeIssue {
                             app_dir: dir.clone(),
@@ -747,6 +747,11 @@ pub enum Entrypoint {
         path: FileSystemPath,
         root_params: ResolvedVc<RootParamVecOption>,
     },
+    AppBloodRoute {
+        page: AppPage,
+        path: FileSystemPath,
+        root_params: ResolvedVc<RootParamVecOption>,
+    },
     AppMetadata {
         page: AppPage,
         metadata: MetadataItem,
@@ -758,7 +763,9 @@ impl Entrypoint {
     pub fn page(&self) -> &AppPage {
         match self {
             Entrypoint::AppPage { pages, .. } => pages.first().unwrap(),
-            Entrypoint::AppRoute { page, .. } | Entrypoint::AppGoRoute { page, .. } => page,
+            Entrypoint::AppRoute { page, .. }
+            | Entrypoint::AppGoRoute { page, .. }
+            | Entrypoint::AppBloodRoute { page, .. } => page,
             Entrypoint::AppMetadata { page, .. } => page,
         }
     }
@@ -766,7 +773,8 @@ impl Entrypoint {
         match self {
             Entrypoint::AppPage { root_params, .. } => *root_params,
             Entrypoint::AppRoute { root_params, .. }
-            | Entrypoint::AppGoRoute { root_params, .. } => *root_params,
+            | Entrypoint::AppGoRoute { root_params, .. }
+            | Entrypoint::AppBloodRoute { root_params, .. } => *root_params,
             Entrypoint::AppMetadata { root_params, .. } => *root_params,
         }
     }
@@ -891,6 +899,10 @@ fn add_app_page(
         | Entrypoint::AppGoRoute {
             page: existing_page,
             ..
+        }
+        | Entrypoint::AppBloodRoute {
+            page: existing_page,
+            ..
         } => {
             conflict("route", existing_page);
         }
@@ -931,6 +943,10 @@ fn add_app_route(
             ..
         }
         | Entrypoint::AppGoRoute {
+            page: existing_page,
+            ..
+        }
+        | Entrypoint::AppBloodRoute {
             page: existing_page,
             ..
         } => {
@@ -978,6 +994,10 @@ fn add_app_metadata_route(
             ..
         }
         | Entrypoint::AppGoRoute {
+            page: existing_page,
+            ..
+        }
+        | Entrypoint::AppBloodRoute {
             page: existing_page,
             ..
         } => {
@@ -2334,7 +2354,13 @@ async fn directory_tree_to_entrypoints_internal_untraced(
 
     if let Some(route) = &modules.route {
         let page = app_page.complete(PageType::Route)?;
-        let entrypoint = if route.path.ends_with("/route.go") {
+        let entrypoint = if route.path.ends_with("/route.blood") {
+            Entrypoint::AppBloodRoute {
+                page,
+                path: route.clone(),
+                root_params,
+            }
+        } else if route.path.ends_with("/route.go") {
             Entrypoint::AppGoRoute {
                 page,
                 path: route.clone(),
@@ -2733,7 +2759,9 @@ async fn directory_tree_to_entrypoints_internal_untraced(
                         );
                     }
                 }
-                entrypoint @ (Entrypoint::AppRoute { .. } | Entrypoint::AppGoRoute { .. }) => {
+                entrypoint @ (Entrypoint::AppRoute { .. }
+                | Entrypoint::AppGoRoute { .. }
+                | Entrypoint::AppBloodRoute { .. }) => {
                     add_app_route(app_dir.clone(), &mut result, entrypoint.clone());
                 }
                 Entrypoint::AppMetadata {

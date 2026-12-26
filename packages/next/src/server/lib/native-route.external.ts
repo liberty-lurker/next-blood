@@ -18,6 +18,7 @@ const noop = () => {}
 
 /** A route's descriptor: its executable, and its route ID within it. */
 interface NativeTarget {
+  bloodMethods?: string[]
   executable: string
   /** The route ID without basePath, such as `/users/[id]`. Absent for proxy.go. */
   route: string | undefined
@@ -150,6 +151,16 @@ export class NativeRouteManager {
     ) {
       throw new Error('Invalid native route descriptor')
     }
+    const blood = entry.endsWith('.blood.native.json')
+    if (
+      blood &&
+      (!Array.isArray(descriptor.methods) ||
+        !descriptor.methods.every(
+          (method: unknown) => typeof method === 'string'
+        ))
+    ) {
+      throw new Error('Invalid Blood route descriptor')
+    }
     const goos = process.platform === 'win32' ? 'windows' : process.platform
     const goarch =
       process.arch === 'x64'
@@ -157,7 +168,17 @@ export class NativeRouteManager {
         : process.arch === 'ia32'
           ? '386'
           : process.arch
-    if (descriptor.goos !== goos || descriptor.goarch !== goarch) {
+    if (
+      blood
+        ? descriptor.os !== goos ||
+          descriptor.arch !==
+            (process.arch === 'x64'
+              ? 'x86_64'
+              : process.arch === 'arm64'
+                ? 'aarch64'
+                : process.arch)
+        : descriptor.goos !== goos || descriptor.goarch !== goarch
+    ) {
       throw new Error(
         'Native route output was built for a different OS or architecture'
       )
@@ -171,17 +192,21 @@ export class NativeRouteManager {
     if (localPath.startsWith('..') || isAbsolute(localPath)) {
       throw new Error('Native route executable is outside the server output')
     }
-    return { executable, route: descriptor.route }
+    return {
+      executable,
+      route: descriptor.route,
+      bloodMethods: blood ? descriptor.methods : undefined,
+    }
   }
 
-  private async start(executable: string): Promise<Worker> {
+  private async start(executable: string, blood: boolean): Promise<Worker> {
     const token = randomBytes(32).toString('hex')
     // A freshly written executable can briefly stay open for writing, for
     // example in a process forked while Turbopack wrote it. Spawning it then
     // fails with ETXTBSY until that handle closes, so retry for a short while.
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.launch(executable, token)
+        return await this.launch(executable, token, blood)
       } catch (error) {
         if (
           (error as NodeJS.ErrnoException)?.code !== 'ETXTBSY' ||
@@ -193,10 +218,17 @@ export class NativeRouteManager {
     }
   }
 
-  private async launch(executable: string, token: string): Promise<Worker> {
+  private async launch(
+    executable: string,
+    token: string,
+    blood: boolean
+  ): Promise<Worker> {
     const child = spawn(/* turbopackIgnore: true */ executable, [], {
       stdio: ['pipe', 'pipe', 'inherit'],
-      env: { ...process.env, __NEXT_GO_TOKEN: token },
+      env: {
+        ...process.env,
+        [blood ? '__NEXT_BLOOD_TOKEN' : '__NEXT_GO_TOKEN']: token,
+      },
       windowsHide: true,
     })
     const worker: Worker = {
@@ -212,7 +244,11 @@ export class NativeRouteManager {
     try {
       worker.port = await new Promise<number>((resolve, reject) => {
         const ready = child.stdout as Readable
-        const marker = Buffer.from(`\x1eNEXT_GO_READY:${token}:`)
+        const marker = Buffer.from(
+          blood
+            ? 'NEXT_BLOOD_READY:' + token + ':'
+            : `\x1eNEXT_GO_READY:${token}:`
+        )
         let message = Buffer.alloc(0)
         const timeout = setTimeout(() => {
           finish(
@@ -307,7 +343,11 @@ export class NativeRouteManager {
   private async getWorker(
     page: string,
     entry: string
-  ): Promise<{ worker: Worker; route: string | undefined }> {
+  ): Promise<{
+    worker: Worker
+    route: string | undefined
+    bloodMethods?: string[]
+  }> {
     if (this.closed) throw new Error('Next.js server is closing')
     // Development output can change between requests; production output cannot.
     let target = this.dev ? undefined : this.targets.get(entry)
@@ -320,7 +360,7 @@ export class NativeRouteManager {
       if (!this.dev) this.targets.set(entry, resolved)
       target = resolved
     }
-    const { executable, route } = target
+    const { executable, route, bloodMethods } = target
     if (this.closed) throw new Error('Next.js server is closing')
     if (this.activePages && !this.activePages.has(page)) {
       throw new Error('Native route was removed; retry the request')
@@ -329,7 +369,7 @@ export class NativeRouteManager {
     this.routes.set(page, executable)
     let pending = this.workers.get(executable)
     if (!pending) {
-      pending = this.start(executable)
+      pending = this.start(executable, !!bloodMethods)
       this.workers.set(executable, pending)
       // Dev caches a broken generation until an edit. Production must recover from
       // transient spawn/readiness failures without requiring a server restart.
@@ -352,7 +392,7 @@ export class NativeRouteManager {
       this.workers.delete(previous)
       old?.then((value) => this.retire(value)).catch(() => {})
     }
-    if (workerObserver && !worker.announced.has(page)) {
+    if (!bloodMethods && workerObserver && !worker.announced.has(page)) {
       worker.announced.add(page)
       workerObserver({
         event: 'worker',
@@ -363,7 +403,7 @@ export class NativeRouteManager {
         token: worker.token,
       })
     }
-    return { worker, route }
+    return { worker, route, bloodMethods }
   }
 
   async invoke(
@@ -371,9 +411,10 @@ export class NativeRouteManager {
     entry: string,
     req: IncomingMessage,
     res: ServerResponse,
-    url: string
+    url: string,
+    params?: Record<string, string | string[] | undefined>
   ): Promise<void> {
-    const { worker, route } = await this.getWorker(page, entry)
+    const { worker, route, bloodMethods } = await this.getWorker(page, entry)
     // Production builds compile every route.go into one executable. Its worker
     // serves the route that the compiler wrote into this route's descriptor.
     if (route === undefined) {
@@ -384,7 +425,33 @@ export class NativeRouteManager {
     if (req.aborted || res.destroyed) return
     worker.active++
     try {
-      await proxyNativeRequest(req, res, url, worker, route)
+      if (bloodMethods) {
+        const method = req.method || 'GET'
+        if (!bloodMethods.includes(method)) {
+          if (method === 'OPTIONS') {
+            const allow = new Set([...bloodMethods, 'OPTIONS'])
+            if (allow.has('GET')) allow.add('HEAD')
+            res.setHeader('Allow', [...allow].sort().join(', '))
+            res.statusCode = 204
+            res.end()
+            return
+          }
+          if (method !== 'HEAD' || !bloodMethods.includes('GET')) {
+            res.statusCode = 405
+            res.end()
+            return
+          }
+        }
+        await proxyNativeRequest(req, res, url, worker, route, {
+          method:
+            method === 'HEAD' && !bloodMethods.includes('HEAD')
+              ? 'GET'
+              : method,
+          params: JSON.stringify(params ?? {}),
+        })
+      } else {
+        await proxyNativeRequest(req, res, url, worker, route)
+      }
     } finally {
       worker.active--
       if (worker.retired) this.retire(worker)

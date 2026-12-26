@@ -1647,7 +1647,9 @@ export async function copyTracedFiles(
     // module. Its trace lists the executable, so resolve entries through the
     // app paths manifest to copy it into the standalone output.
     const appPathsManifest: Record<string, string> =
-      serverConfig.experimental.goRoutes && appPageKeys.length
+      (serverConfig.experimental.goRoutes ||
+        serverConfig.experimental.bloodRoutes) &&
+      appPageKeys.length
         ? JSON.parse(
             await fs.readFile(
               /* turbopackIgnore: true */ path.join(

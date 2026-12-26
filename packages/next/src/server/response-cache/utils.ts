@@ -92,6 +92,7 @@ export function routeKindToIncrementalCacheKind(
       return IncrementalCacheKind.APP_ROUTE
     case RouteKind.PAGES_API:
     case RouteKind.APP_ROUTE_GO:
+    case RouteKind.APP_ROUTE_BLOOD:
       // Pages Router API routes and Go routes are not incrementally cached.
       throw new Error(`Unexpected route kind ${routeKind}`)
     default:

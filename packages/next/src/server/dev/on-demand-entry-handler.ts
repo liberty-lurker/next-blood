@@ -506,7 +506,11 @@ export async function findPagePathData(
       const pageUrl = ensureLeadingSlash(
         removePagePathTail(normalizePathSep(pagePath), {
           keepIndex: true,
-          extensions: pagePath.endsWith('route.go') ? ['go'] : extensions,
+          extensions: pagePath.endsWith('route.blood')
+            ? ['blood']
+            : pagePath.endsWith('route.go')
+              ? ['go']
+              : extensions,
         })
       )
 

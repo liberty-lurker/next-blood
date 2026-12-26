@@ -42,6 +42,7 @@ export async function findPageFile(
   const pagePaths = getPagePaths(normalizedPagePath, pageExtensions, isAppDir)
   if (isAppDir && normalizedPagePath.endsWith('/route')) {
     pagePaths.push(normalizedPagePath.slice(1) + '.go')
+    pagePaths.push(normalizedPagePath.slice(1) + '.blood')
   }
   if (
     options?.goProxy &&
@@ -94,7 +95,7 @@ export function createValidFileMatcher(
   appDirPath: string | undefined
 ) {
   const isNativeRoute = (filePath: string) =>
-    /(?:^|[\\/])route\.go$/.test(filePath)
+    /(?:^|[\\/])route\.(?:go|blood)$/.test(filePath)
   // Helper to create extension regex pattern
   const extPattern = `(?:${pageExtensions
     .map((extension) => escapeStringRegexp(extension))

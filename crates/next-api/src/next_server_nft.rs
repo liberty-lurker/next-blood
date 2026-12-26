@@ -370,6 +370,12 @@ fn next_owned_ignores(
 
 #[turbo_tasks::function]
 async fn has_native_routes(project: ResolvedVc<Project>) -> Result<Vc<bool>> {
+    if *project.next_config().blood_routes().await?
+        && let Some(app) = *project.app_project().await?
+        && *app.has_blood_routes().await?
+    {
+        return Ok(Vc::cell(true));
+    }
     if *project.next_config().go_routes().await? {
         if let FindContextFileResult::Found(path, _) = &*project.find_middleware().await?
             && path.file_name() == "proxy.go"

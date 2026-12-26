@@ -739,7 +739,11 @@ export async function createHotReloaderTurbopack(
     key: EntryKey,
     result: TurbopackResult<WrittenEndpoint>
   ) {
-    if (!nextConfig.experimental.goRoutes || result.value.type !== 'native') {
+    if (
+      !nextConfig.experimental.goRoutes ||
+      result.value.type !== 'native' ||
+      result.value.entryPath?.endsWith('.blood.native.json')
+    ) {
       return
     }
     const state = [
@@ -1500,7 +1504,9 @@ export async function createHotReloaderTurbopack(
       // Original names retain route groups and distinguish Go-to-JS replacement.
       nativeRoutePages = new Set(
         [...routes.values()].flatMap((route) =>
-          route.type === 'app-route-go' ? [route.originalName] : []
+          route.type === 'app-route-go' || route.type === 'app-route-blood'
+            ? [route.originalName]
+            : []
         )
       )
       for (const listener of nativeRouteListeners) listener(nativeRoutePages)

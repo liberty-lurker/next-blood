@@ -42,6 +42,10 @@ pub enum Route {
         original_name: RcStr,
         endpoint: ResolvedVc<Box<dyn Endpoint>>,
     },
+    AppBloodRoute {
+        original_name: RcStr,
+        endpoint: ResolvedVc<Box<dyn Endpoint>>,
+    },
     AppRoute {
         original_name: RcStr,
         endpoint: ResolvedVc<Box<dyn Endpoint>>,

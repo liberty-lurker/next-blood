@@ -2674,7 +2674,7 @@ export default async function build(
         const appPathsByPathname = new Map<string, string[]>()
         for (const key in appPathsManifest) {
           if (
-            config.experimental.goRoutes &&
+            (config.experimental.goRoutes || config.experimental.bloodRoutes) &&
             appPathsManifest[key].endsWith('.native.json')
           ) {
             nativeAppPaths.add(key)
@@ -2975,12 +2975,13 @@ export default async function build(
                 const nativeEntry = nativeAppEntries.get(
                   originalAppPath || page
                 )
-                const goConfig = nativeEntry
-                  ? await readGoRouteConfig(
-                      path.join(distDir, SERVER_DIRECTORY, nativeEntry),
-                      pageFilePath
-                    )
-                  : undefined
+                const goConfig =
+                  nativeEntry && !nativeEntry.endsWith('.blood.native.json')
+                    ? await readGoRouteConfig(
+                        path.join(distDir, SERVER_DIRECTORY, nativeEntry),
+                        pageFilePath
+                      )
+                    : undefined
                 const maxDuration = goConfig
                   ? goConfig.maxDuration
                   : staticInfo?.maxDuration

@@ -47,7 +47,7 @@ export async function getStaticInfoIncludingLayouts({
   if (
     pageStaticInfo.type === PAGE_TYPES.PAGES ||
     !appDir ||
-    /(?:^|[\\/])route\.go$/.test(pageFilePath)
+    /(?:^|[\\/])route\.(?:go|blood)$/.test(pageFilePath)
   ) {
     return pageStaticInfo
   }

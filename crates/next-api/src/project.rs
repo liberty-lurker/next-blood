@@ -1767,6 +1767,7 @@ impl Project {
                     ));
                 }
                 Route::AppGoRoute { endpoint, .. }
+                | Route::AppBloodRoute { endpoint, .. }
                 | Route::AppRoute {
                     original_name: _,
                     endpoint,

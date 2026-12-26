@@ -233,6 +233,7 @@ pub async fn render_routes(
                             }
                         }
                         Route::AppGoRoute { endpoint, .. }
+                        | Route::AppBloodRoute { endpoint, .. }
                         | Route::AppRoute {
                             original_name: _,
                             endpoint,

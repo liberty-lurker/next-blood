@@ -534,6 +534,14 @@ function assignDefaultsAndValidate(
     result.experimental.strictRouteMatching = false
   }
 
+  if (
+    result.experimental.bloodRoutes &&
+    (result.output === 'export' || result.adapterPath)
+  ) {
+    throw new Error(
+      'route.blood requires a Next.js server without a deployment adapter'
+    )
+  }
   if (result.experimental.goRoutes) {
     // Go handlers always execute dynamically, so they cannot be prerendered
     // into static export files. Standalone output copies their executables.

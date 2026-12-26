@@ -46,6 +46,8 @@ turbopack = { workspace = true }
 turbopack-analyze = { workspace = true }
 turbopack-browser = { workspace = true }
 turbopack-core = { workspace = true }
+tokio-util = { workspace = true }
+turbopack-blood = { workspace = true }
 turbopack-go = { workspace = true }
 turbopack-css = { workspace = true }
 turbopack-ecmascript = { workspace = true }
