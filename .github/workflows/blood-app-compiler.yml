@@ -1,0 +1,39 @@
+name: Native Blood compiler controls
+on:
+  push:
+    branches: [ci/blood-router-rust]
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '3'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 8cd2888472e5248870a2da4cbd0360217e91385d
+          persist-credentials: false
+      - name: Verify compiler and host
+        run: |
+          rustc -V
+          clang --version
+          cd "$RUNNER_TEMP"
+          curl -fsSLo compiler.tgz https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-linux-x86_64.tar.gz
+          echo 'f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b  compiler.tgz' | sha256sum --check
+          mkdir compiler
+          tar xzf compiler.tgz -C compiler
+          echo "$PWD/compiler" >> "$GITHUB_PATH"
+          echo "BLOOD_STD_STORE=$PWD/compiler/std-store" >> "$GITHUB_ENV"
+      - name: Run native compiler tests
+        run: |
+          blood -V
+          cargo test --locked -p turbopack-blood --no-fail-fast
+      - name: Check code
+        if: ${{ !cancelled() }}
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked -p turbopack-blood --all-targets -- -D warnings -A deprecated
+          git diff --exit-code HEAD
