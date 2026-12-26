@@ -1,3 +1,8 @@
+import { spawn } from 'child_process'
+import { randomBytes } from 'crypto'
+import { once } from 'events'
+import { join } from 'path'
+import { createInterface } from 'readline'
 import { nextTestSetup } from 'e2e-utils'
 import { retry } from 'next-test-utils'
 
@@ -84,6 +89,58 @@ describe('native-route-blood', () => {
     }, 180000)
   }
   if (isNextStart) {
+    it('authenticates before dispatch and exits on stdin EOF', async () => {
+      const manifest = JSON.parse(
+        await next.readFile('.next/server/app-paths-manifest.json')
+      )
+      const descriptor = JSON.parse(
+        await next.readFile(
+          '.next/server/' + manifest['/files/[...path]/route']
+        )
+      )
+      const token = randomBytes(32).toString('hex')
+      const child = spawn(
+        join(next.testDir, '.next/server', descriptor.executable),
+        [],
+        {
+          env: { ...process.env, __NEXT_BLOOD_TOKEN: token },
+          stdio: ['pipe', 'pipe', 'inherit'],
+        }
+      )
+      const exited = once(child, 'exit')
+      const timer = setTimeout(() => child.kill(), 20000)
+      try {
+        const reader = createInterface({ input: child.stdout })
+        const [line] = await Promise.race([
+          once(reader, 'line'),
+          exited.then(() => {
+            throw new Error('Worker exited before readiness')
+          }),
+        ])
+        const prefix = 'NEXT_BLOOD_READY:' + token + ':'
+        expect(line.startsWith(prefix)).toBe(true)
+        const port = Number(line.slice(prefix.length))
+        const request = (auth?: string, route = descriptor.route) =>
+          fetch('http://127.0.0.1:' + port + '/next', {
+            method: 'POST',
+            headers: {
+              'x-next-internal-blood-dispatch': 'GET',
+              'x-matched-path': route,
+              ...(auth && { 'x-next-internal-blood-token': auth }),
+            },
+          })
+        expect((await request()).status).toBe(403)
+        expect((await request('0'.repeat(64))).status).toBe(403)
+        expect((await request(token, '999')).status).toBe(405)
+        expect((await request(token)).status).toBe(202)
+        child.stdin.end()
+        expect(await exited).toEqual([0, null])
+      } finally {
+        clearTimeout(timer)
+        if (child.exitCode === null) child.kill()
+      }
+    })
+
     it('traces a shared worker with distinct route IDs', async () => {
       const manifest = JSON.parse(
         await next.readFile('.next/server/app-paths-manifest.json')
