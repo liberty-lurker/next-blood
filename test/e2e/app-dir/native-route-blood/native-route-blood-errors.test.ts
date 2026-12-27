@@ -40,6 +40,30 @@ describe('native Blood build diagnostics', () => {
     )
   })
 
+  it('requires a public close callback for a streaming method', async () => {
+    await next.patchFile(
+      route,
+      `namespace invalid
+
+pub struct GETState { pub n: u64 = 0, }
+pub fn GET(_req: http.Request) -> (http.ResponseHead, GETState) {
+    (http.ResponseHead.new(200), GETState {})
+}
+pub fn GET_pull(mut _state: GETState, mut _out: std.bytes.Bytes) -> http.PullStep {
+    .Done
+}
+priv fn GET_close(move _state: GETState, _reason: http.StreamCloseReason) {}
+`,
+      async () => {
+        const output = await failedBuild()
+        expect(output).toContain('app/api')
+        expect(output).toContain(
+          'streaming requires public GET, GET_pull and GET_close functions in route.blood'
+        )
+      }
+    )
+  }, 180000)
+
   it('reports incorrect signatures against the originating route', async () => {
     const output = await failedBuild()
     expect(output).toContain('Unable to compile route.blood')

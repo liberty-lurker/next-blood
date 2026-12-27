@@ -2,6 +2,7 @@ namespace users
 
 pub fn GET(req: http.Request) -> http.Response {
     http.Response.json(200, next.params(req))
+        .with_header("X-Proxy-Count", req.header("x-proxy-count") ?? "")
         .with_header("X-Query", std.bytes.to_str(req.query()) ?? "")
         .with_header("X-Method", next.method(req))
         .with_header("X-Helper", helper())
@@ -12,6 +13,8 @@ pub fn POST(req: http.Request) -> http.Response {
     let body = std.bytes.Bytes.new()
     body.push_bytes(req.body_bytes())
     http.Response.bytes(201, std.bytes.Bytes.into_vec(move body))
+        .with_header("X-Proxy-Count", req.header("x-proxy-count") ?? "")
+        .with_header("X-Length", req.header("content-length") ?? "absent")
         .with_header("X-Echo", req.header("x-test") ?? "")
         .with_added_header("Set-Cookie", "a=1")
         .with_added_header("Set-Cookie", "b=2")

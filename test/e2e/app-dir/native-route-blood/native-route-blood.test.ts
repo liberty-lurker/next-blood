@@ -48,6 +48,39 @@ describe('native-route-blood', () => {
     )
   })
 
+  it('applies the proxy exactly once for config and proxy rewrites', async () => {
+    for (const [url, id] of [
+      ['/via/config', 'config'],
+      ['/proxy-target', 'proxy'],
+    ]) {
+      const res = await next.fetch(url + '?a=1&a=2')
+      expect(res.status).toBe(200)
+      expect(res.headers.get('x-proxy-count')).toBe('1')
+      expect(res.headers.get('x-query')).toBe('a=1&a=2')
+      expect(await res.json()).toEqual({ id })
+    }
+  }, 180000)
+
+  it('replays binary uploads and corrects the copied length after truncation', async () => {
+    // Bound the upload itself, excluding cold compilation.
+    expect((await next.fetch('/via/upload')).status).toBe(200)
+    for (const size of [4096, 128 * 1024]) {
+      const body = Buffer.alloc(size, Buffer.from([0, 255, 13, 10]))
+      const res = await next.fetch('/via/upload', {
+        method: 'POST',
+        body,
+        signal: AbortSignal.timeout(10_000),
+      })
+      expect(res.status).toBe(201)
+      expect(res.headers.get('x-proxy-count')).toBe('1')
+      const bytes = Buffer.from(await res.arrayBuffer())
+      expect(res.headers.get('x-length')).toBe(String(bytes.length))
+      expect(bytes.length).toBeLessThanOrEqual(64 * 1024)
+      if (size === 4096) expect(bytes.length).toBe(size)
+      expect(bytes.equals(body.subarray(0, bytes.length))).toBe(true)
+    }
+  }, 180000)
+
   it('implements automatic methods and ignores declarations in helpers', async () => {
     const head = await next.fetch('/users/x', { method: 'HEAD' })
     expect(head.status).toBe(200)
