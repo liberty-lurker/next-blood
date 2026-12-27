@@ -1,0 +1,42 @@
+name: Blood upload and response overlap
+on:
+  push:
+    branches: [ci/blood-upload-probe]
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '3'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Verify compiler and host
+        run: |
+          rustc -V
+          clang --version
+          cd "$RUNNER_TEMP"
+          curl -fsSLo compiler.tgz https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-linux-x86_64.tar.gz
+          echo 'f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b  compiler.tgz' | sha256sum --check
+          mkdir compiler
+          tar xzf compiler.tgz -C compiler
+          echo "$PWD/compiler" >> "$GITHUB_PATH"
+          echo "BLOOD_STD_STORE=$PWD/compiler/std-store" >> "$GITHUB_ENV"
+      - name: Build both profiles from the same lock and exercise the listener
+        working-directory: validation/pull
+        run: |
+          export BLOOD_PKG_CACHE="$RUNNER_TEMP/pkg-cache"
+          blood -V
+          blood pkg fetch
+          export BLOOD_OFFLINE=1
+          blood check
+          blood lint
+          for mode in dev release; do
+            blood --frozen build "--$mode" nextworker.main -o "$RUNNER_TEMP/$mode"
+            node check.mjs "$RUNNER_TEMP/$mode"
+          done
+          git diff --exit-code HEAD
