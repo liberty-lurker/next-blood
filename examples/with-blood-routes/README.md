@@ -39,6 +39,7 @@ In a second terminal run the following commands. The first request to each Blood
 
 ```bash
 curl -i http://localhost:3000/api/hello
+curl -iN http://localhost:3000/api/events
 curl -i 'http://localhost:3000/api/users/a%20b'
 curl -i -H 'X-Test: echo' --data-binary 'hello' http://localhost:3000/api/users/42
 curl -i http://localhost:3000/api/analytics
@@ -54,9 +55,21 @@ pnpm exec next start examples/with-blood-routes
 
 ## Write a handler
 
-Enable `experimental.bloodRoutes` in [next.config.js](next.config.js). Give each route a distinct Blood namespace and declare public functions named GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS in the exact file `app/**/route.blood`. A handler takes an `http.Request` and returns an `http.Response`. Helpers may live in sibling Blood files. Only the convention file registers methods.
+Enable `experimental.bloodRoutes` in [next.config.js](next.config.js). Give each route a distinct Blood namespace and declare public functions named GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS in the exact file `app/**/route.blood`. A buffered handler takes an `http.Request` and returns an `http.Response`. Helpers may live in sibling Blood files. Only the convention file registers methods.
 
-Next.js handles routing. Use `next.params(req)` for decoded route parameters as a JSON value, `next.method(req)` for the original method and `next.url(req)` for the routed URL. The worker receives an internal POST, so reading the transport method or path directly gives the internal request. Use `req.query()`, `req.header("x-test")` and `req.body_bytes()` for the query bytes, headers and buffered body. HEAD falls back to GET. Automatic OPTIONS returns a sorted Allow header. See the [dynamic handler](app/api/users/%5Bid%5D/route.blood).
+Next.js handles routing. Use `next.params(req)` for decoded route parameters as a JSON value, `next.method(req)` for the original method and `next.url(req)` for the routed URL. The worker receives an internal POST or HEAD, so reading the transport method or path directly gives the internal request. Use `req.query()`, `req.header("x-test")` and `req.body_bytes()` for the query bytes, headers and buffered body. HEAD falls back to GET. Automatic OPTIONS returns a sorted Allow header. See the [dynamic handler](app/api/users/%5Bid%5D/route.blood).
+
+## Stream a response
+
+The [events route](app/api/events/route.blood) emits three lines. Run `curl -iN http://localhost:3000/api/events` to disable curl's output buffering. Network intermediaries can combine writes.
+
+For a streaming GET, declare a public `GETState` and three public functions in the same namespace in `route.blood`. Substitute the method name for GET to stream another verb.
+
+- `GET` returns an `(http.ResponseHead, GETState)` pair. Put the status and headers on the head and keep the producer's progress in its own state.
+- `GET_pull` appends bytes to the output buffer and returns `.More` when more data is ready, `.Wait` to yield until a later turn, `.Done` to finish or `.Abort` to truncate the response. Keep each call short. The server can resume other requests while this one waits.
+- `GET_close` consumes the state. Release resources here on completion, peer disconnect or failure. A HEAD fallback can close without a single pull.
+
+Cancellation is cooperative. A disconnect cannot interrupt a blocking function. Request bodies are still buffered before the handler runs.
 
 If the compiler cannot find HTTP, repeat the package fetch with the same cache and standard store used by Next. A missing or incompatible compiler requires Blood 0.0.22 on PATH. Restart development after changing toolchains. Use distinct filenames for helpers and keep other route handlers in separate directories.
 

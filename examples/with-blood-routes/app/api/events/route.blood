@@ -1,0 +1,22 @@
+namespace events
+
+pub struct GETState {
+    pub count: u64 = 0,
+}
+
+pub fn GET(_req: http.Request) -> (http.ResponseHead, GETState) {
+    let head = http.ResponseHead.new(200).with_content_type("text/plain") ?? http.ResponseHead.new(500)
+    (move head, GETState {})
+}
+
+pub fn GET_pull(mut state: GETState, mut out: std.bytes.Bytes) -> http.PullStep {
+    state.count += 1
+    out.push_str("event ${state.count}\n")
+    if state.count == 3 { return .Done }
+    .Wait
+}
+
+pub fn GET_close(move state: GETState, reason: http.StreamCloseReason) needs { std.sys.Stdio } {
+    let tag = std.text.show(reason)
+    std.sys.Stdio.eprintln("events ${tag} after ${state.count} pulls")
+}
