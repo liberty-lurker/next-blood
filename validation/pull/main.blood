@@ -40,7 +40,7 @@ priv layer NextRoutes(token: str): http.Exchange needs { std.sys.Stdio } {
     }
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(http.Method.Head, "/next", 2)?
-        b.add(http.Method.Post, "/next", 1)?
+        b.add_with_plan(http.Method.Post, "/next", 1, http.BodyPlan.Pipe)?
     }
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         if (meta.route_id != 1 && meta.route_id != 2) || (req.header("x-next-internal-blood-token") ?? "") != token { return .Reply(http.Response.status(403)) }
@@ -60,7 +60,8 @@ priv layer NextRoutes(token: str): http.Exchange needs { std.sys.Stdio } {
             put(streams, meta.request_id, Active.S0(move state))
             return .Pull { head }
         }
-        if route == "0" && method == "POST" { return .Reply(events.POST(req)) }
+        if route == "0" && method == "POST" { std.sys.Stdio.eprintln("POST entered")
+            return .Reply(http.Response.text(200, std.bytes.to_str(req.body_bytes()) ?? "")) }
         .Reply(http.Response.status(405))
     }
 }

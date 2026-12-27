@@ -35,6 +35,12 @@ try {
   for(let i=0;i<90&&!output.includes('close '+id+' ');i++) await delay(40)
   assert(output.includes('close '+id+' '),id)
  }
+ const upload=http.request({hostname:'127.0.0.1',port,method:'POST',path:'/next',agent:false,headers:{'expect':'100-continue','content-length':'6','x-next-internal-blood-token':token,'x-next-internal-blood-dispatch':'POST','x-matched-path':'0'}})
+ clients.push(upload)
+ const ready=once(upload,'continue')
+ upload.flushHeaders()
+ await ready
+ upload.write('abc')
  const [a,b]=await Promise.all([open('one'),open('two')])
  a.destroy()
  await closed('one')
@@ -53,7 +59,14 @@ try {
  const abort=await get('abort')
  await assert.rejects(async()=>{for await(const _chunk of abort){} })
  await closed('abort')
- const normal=await get('regular','POST','POST')
+ assert(!output.includes('POST entered'))
+ const response=once(upload,'response')
+ upload.end('def')
+ const [normal]=await response
+ let received=''
+ for await(const chunk of normal)received+=chunk
+ assert.equal(received,'abcdef')
+ console.log('PIPE probe: the exchange waited for all six bytes before invoking the handler')
  assert.equal(normal.statusCode,200)
  normal.resume()
  assert(!b.destroyed)
