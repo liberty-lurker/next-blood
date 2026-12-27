@@ -1,0 +1,113 @@
+name: Blood lifecycle and proxy on Linux
+on:
+  push:
+    branches: [ci/blood-drain-linux]
+permissions:
+  contents: read
+concurrency:
+  group: blood-extended
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      TURBO_TELEMETRY_DISABLED: '1'
+      CARGO_BUILD_JOBS: '3'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      GOMAXPROCS: '4'
+      GOTOOLCHAIN: local
+      BASE: 1610f8042dbcbb0c077e4d412b50652f4e1dc70e
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 1610f8042dbcbb0c077e4d412b50652f4e1dc70e
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: '1.24.13'
+          cache: false
+      - name: Verify checkout and tools
+        run: |
+          test "$(git rev-parse HEAD)" = "$BASE"
+          git diff --exit-code
+          df -h .
+          go version
+          rustc --version
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz
+          echo 'd97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2  node-v22.24.0-linux-x64.tar.xz' | sha256sum --check
+          tar xf node-v22.24.0-linux-x64.tar.xz
+          export PATH="$PWD/node-v22.24.0-linux-x64/bin:$PATH"
+          echo "$PWD/node-v22.24.0-linux-x64/bin" >> "$GITHUB_PATH"
+          npm install -g --prefix "$PWD/node-v22.24.0-linux-x64" pnpm@12.23.0
+          node --version
+          pnpm --version
+      - name: Verify compiler and host
+        run: |
+          rustc -V
+          clang --version
+          cd "$RUNNER_TEMP"
+          curl -fsSLo compiler.tgz https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-linux-x86_64.tar.gz
+          echo 'f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b  compiler.tgz' | sha256sum --check
+          mkdir compiler
+          tar xzf compiler.tgz -C compiler
+          echo "$PWD/compiler" >> "$GITHUB_PATH"
+          echo "BLOOD_STD_STORE=$PWD/compiler/std-store" >> "$GITHUB_ENV"
+      - name: Build pinned native binding and framework
+        id: framework
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @next/swc build-native
+          test -s packages/next-swc/native/next-swc.linux-x64-gnu.node
+          echo "NEXT_TEST_NATIVE_DIR=$PWD/packages/next-swc/native" >> "$GITHUB_ENV"
+          pnpm build --filter=next
+          git diff --exit-code
+          df -h .
+      - name: Warm the route compiler cache
+        run: bash .github/actions/warm-go-build-cache/warm.sh "$(go env GOCACHE)"
+      - name: Warm pinned Blood HTTP package
+        run: |
+          export BLOOD_PKG_CACHE="$RUNNER_TEMP/blood-cache"
+          echo "BLOOD_PKG_CACHE=$BLOOD_PKG_CACHE" >> "$GITHUB_ENV"
+          blood -V
+          (cd crates/next-api/src/templates/blood && blood pkg fetch)
+      - name: Streaming and cancellation in dev
+        run: pnpm test-dev-turbo test/e2e/app-dir/native-route-blood-stream/
+      - name: Streaming and cancellation in production
+        if: ${{ !cancelled() && steps.framework.outcome == 'success' }}
+        run: pnpm test-start-turbo test/e2e/app-dir/native-route-blood-stream/
+      - name: Blood dev
+        if: ${{ !cancelled() && steps.framework.outcome == 'success' }}
+        run: pnpm test-dev-turbo test/e2e/app-dir/native-route-blood/
+      - name: Blood production
+        if: ${{ !cancelled() && steps.framework.outcome == 'success' }}
+        run: pnpm test-start-turbo test/e2e/app-dir/native-route-blood/
+      - name: Build and serve the mixed example
+        if: ${{ !cancelled() && steps.framework.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          mkdir -p test/tmp
+          app=$(mktemp -d "$PWD/test/tmp/blood-example.XXXXXXXX")
+          cp -R examples/with-blood-routes/. "$app/"
+          cd "$app"
+          node "$GITHUB_WORKSPACE/packages/next/dist/bin/next" build --turbopack
+          NODE=$(command -v node)
+          CLI=$GITHUB_WORKSPACE/packages/next/dist/bin/next
+          env -u BLOOD_STD_STORE -u BLOOD_PKG_CACHE PATH=$RUNNER_TEMP/empty "$NODE" "$CLI" start -p 32177 -H 127.0.0.1 > "$RUNNER_TEMP/example.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat "$RUNNER_TEMP/example.log"' EXIT
+          origin=http://127.0.0.1:32177
+          curl --retry-connrefused --retry 10 --retry-delay 1 -fsS "$origin/api/hello" | grep -Fx 'Hello from Blood'
+          curl -fsS "$origin/api/events" -o "$RUNNER_TEMP/events"
+          printf 'event 1\nevent 2\nevent 3\n' | cmp - "$RUNNER_TEMP/events"
+          curl -fsS "$origin/api/analytics" | grep -Fx Go
+          curl -fsS "$origin/api/typescript" | grep -F TypeScript
+          curl -fsS "$origin/api/users/a%20b" | grep -F 'a b'
+          printf '\000\200\377' > "$RUNNER_TEMP/bytes"
+          curl -fsS --data-binary @"$RUNNER_TEMP/bytes" "$origin/api/users/123" | cmp - "$RUNNER_TEMP/bytes"
+      - name: Verify checkout
+        if: always()
+        run: git diff --exit-code HEAD
