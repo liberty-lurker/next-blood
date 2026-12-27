@@ -23,6 +23,70 @@ struct Bundle {
 const WORKER: &str = include_str!("../templates/blood/main.blood");
 const METHODS: &[&str] = &["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 
+/// Blood's Exchange is monomorphic. Generate a closed enum of the exact state
+/// types used by this executable, keeping buffered handlers on the Reply path.
+#[derive(Default)]
+struct Dispatch {
+    handlers: String,
+    streams: Vec<String>,
+}
+
+impl Dispatch {
+    fn register(&mut self, id: usize, method: &str, name: &str, streaming: bool) {
+        self.handlers.push_str(&format!(
+            "        if route == \"{id}\" && method == \"{method}\" {{\n"
+        ));
+        if streaming {
+            let index = self.streams.len();
+            self.streams.push(name.to_owned());
+            self.handlers.push_str(&format!(
+                r#"            let (head, state) = {name}(req)
+            put(streams, meta.request_id, Active.S{index}(move state))
+            return .Pull {{ head }}
+"#
+            ));
+        } else {
+            self.handlers
+                .push_str(&format!("            return .Reply({name}(req))\n"));
+        }
+        self.handlers.push_str("        }\n");
+    }
+
+    fn render(self) -> String {
+        let source = WORKER.replace("        // NEXT_DISPATCH", &self.handlers);
+        if self.streams.is_empty() {
+            return source;
+        }
+        let mut variants = String::new();
+        let mut pulls = String::new();
+        let mut closes = String::new();
+        for (index, name) in self.streams.iter().enumerate() {
+            variants.push_str(&format!("    S{index}({name}State),\n"));
+            pulls.push_str(&format!(
+                r#"            .S{index}(state) => {{
+                let step = {name}_pull(mut state, mut out)
+                put(streams, meta.request_id, Active.S{index}(move state))
+                step
+            }},
+"#
+            ));
+            closes.push_str(&format!(
+                "            .S{index}(state) => {name}_close(move state, reason),\n"
+            ));
+        }
+        let state = include_str!("../templates/blood/streams.blood.in")
+            .replace("    // NEXT_VARIANTS", &variants);
+        let hooks = include_str!("../templates/blood/hooks.blood.in")
+            .replace("            // NEXT_PULL", &pulls)
+            .replace("            // NEXT_CLOSE", &closes);
+        source
+            .replace("// NEXT_STREAMS", &state)
+            .replace("    // NEXT_HOOKS", &hooks)
+            // Wait needs a future reactor turn even without further socket traffic.
+            .replace("            // NEXT_TICK", "            tick_ms: .Some(25)")
+    }
+}
+
 #[turbo_tasks::function(session_dependent)]
 async fn bundle(project: ResolvedVc<Project>, dev: Option<FileSystemPath>) -> Result<Vc<Bundle>> {
     let cancel = CancellationToken::new();
@@ -73,15 +137,36 @@ async fn bundle(project: ResolvedVc<Project>, dev: Option<FileSystemPath>) -> Re
             &cancel,
         )
         .await?;
-    let mut dispatch = String::new();
+    let mut dispatch = Dispatch::default();
     let mut names = std::collections::BTreeSet::new();
     for (id, (path, methods, _)) in routes.iter_mut().enumerate() {
         let functions = analysis
             .functions(&format!("r{id}/route.blood"), &cancel)
             .await
             .with_context(|| format!("reading {}", path.path))?;
-        for function in functions {
-            let name = function.name;
+        let exports: std::collections::BTreeSet<_> = functions
+            .iter()
+            .map(|function| function.name.as_str())
+            .collect();
+        for name in &exports {
+            if let Some(base) = name
+                .strip_suffix("_pull")
+                .or_else(|| name.strip_suffix("_close"))
+                && let Some((_, method)) = base.rsplit_once('.')
+                && METHODS.contains(&method)
+            {
+                ensure!(
+                    exports.contains(base)
+                        && exports.contains(format!("{base}_pull").as_str())
+                        && exports.contains(format!("{base}_close").as_str()),
+                    "{}: streaming requires public {method}, {method}_pull and {method}_close \
+                     functions in route.blood",
+                    path.path
+                );
+            }
+        }
+        for function in &functions {
+            let name = &function.name;
             let Some((_, method)) = name.rsplit_once('.') else {
                 continue;
             };
@@ -103,10 +188,12 @@ async fn bundle(project: ResolvedVc<Project>, dev: Option<FileSystemPath>) -> Re
                 path.path
             );
             methods.push(RcStr::from(method));
-            dispatch.push_str(&format!(
-                "        if route == \"{id}\" && method == \"{method}\" {{ return \
-                 .Reply({name}(req)) }}\n"
-            ));
+            dispatch.register(
+                id,
+                method,
+                name,
+                exports.contains(format!("{name}_pull").as_str()),
+            );
         }
         ensure!(
             !methods.is_empty(),
@@ -116,10 +203,7 @@ async fn bundle(project: ResolvedVc<Project>, dev: Option<FileSystemPath>) -> Re
         );
     }
     drop(analysis);
-    files.insert(
-        "main.blood".to_owned(),
-        WORKER.replace("        // NEXT_DISPATCH", &dispatch),
-    );
+    files.insert("main.blood".to_owned(), dispatch.render());
     let mut compiler = tool
         .stage(
             files

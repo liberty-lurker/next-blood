@@ -1,0 +1,15 @@
+    let streams: std.sync.Mutex<Map<u64, Active>> = std.sync.Mutex.new(Map.new<u64, Active>())
+    fn pull(meta: http.RequestMeta, _flight: http.FlightId, mut out: std.bytes.Bytes) -> http.PullStep {
+        let .Some(stream) = take(streams, meta.request_id) else { return .Abort }
+        match move stream {
+            // NEXT_PULL
+        }
+    }
+
+    // Release exactly once, including on peer loss, overflow and producer abort.
+    fn on_close(meta: http.RequestMeta, reason: http.StreamCloseReason) {
+        let .Some(stream) = take(streams, meta.request_id) else { return }
+        match move stream {
+            // NEXT_CLOSE
+        }
+    }

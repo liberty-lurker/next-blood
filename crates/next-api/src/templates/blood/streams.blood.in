@@ -1,0 +1,20 @@
+// The bound server assigns a unique request ID within this exchange.
+// Take the state before invoking user code so callbacks never run under a lock.
+priv enum Active {
+    // NEXT_VARIANTS
+}
+
+priv fn put(streams: std.sync.Mutex<Map<u64, Active>>, id: u64, move stream: Active) {
+    let pending: Option<Active> = .Some(move stream)
+    std.sync.Mutex.with<Map<u64, Active>, ()>(streams, |mut table: Map<u64, Active>| {
+        if std.mem.replace<Option<Active>>(mut pending, .None) is .Some(item) {
+            table.insert(id, move item)
+        }
+    })
+}
+
+priv fn take(streams: std.sync.Mutex<Map<u64, Active>>, id: u64) -> Option<Active> {
+    std.sync.Mutex.with<Map<u64, Active>, Option<Active>>(streams, |mut table: Map<u64, Active>| -> Option<Active> {
+        table.remove(id)
+    })
+}

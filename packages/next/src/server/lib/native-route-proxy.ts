@@ -72,7 +72,8 @@ export function proxyNativeRequest(
       hostname: '127.0.0.1',
       port: target.port,
       agent: target.agent,
-      method: blood ? 'POST' : req.method,
+      // A native HEAD skips the pull loop even when Next falls back to GET.
+      method: blood && req.method !== 'HEAD' ? 'POST' : req.method,
       path: blood
         ? '/next' + (url.includes('?') ? url.slice(url.indexOf('?')) : '')
         : url,

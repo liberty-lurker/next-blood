@@ -1,11 +1,15 @@
 namespace nextworker
 
-priv layer NextRoutes(token: str): http.Exchange {
+// NEXT_STREAMS
+
+priv layer NextRoutes(token: str): http.Exchange needs { std.sys.Stdio } {
+    // NEXT_HOOKS
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(http.Method.Head, "/next", 2)?
         b.add(http.Method.Post, "/next", 1)?
     }
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
-        if meta.route_id != 1 || (req.header("x-next-internal-blood-token") ?? "") != token { return .Reply(http.Response.status(403)) }
+        if (meta.route_id != 1 && meta.route_id != 2) || (req.header("x-next-internal-blood-token") ?? "") != token { return .Reply(http.Response.status(403)) }
         let span = http.header(req.rx.view_of(), req.head, "x-next-internal-blood-token") catch {
             std.NotFound {} => return .Reply(http.Response.status(403))
         }
@@ -26,7 +30,9 @@ pub fn main() -> u8 {
     let token = provide { std.sys.SystemEnv } { std.sys.Env.var("__NEXT_BLOOD_TOKEN") } ?? ""
     if token.len != 64 { return 1 }
     provide { std.sys.Host, std.tasks.PoolTasks, NextRoutes(token), http.Ticker.None, http.SseHub.None, http.WorkerLane.None, http.PipeLane.None } {
-        let (srv, h) = http.BoundServer.bind(http.ServerConfig {}) catch {
+        let (srv, h) = http.BoundServer.bind(http.ServerConfig {
+            // NEXT_TICK
+        }) catch {
             std.sys.IoError { .. } => {
                 std.sys.Stdio.eprintln("bind failed")
                 return 1
