@@ -1,0 +1,22 @@
+namespace payload
+
+pub struct GETState {
+    pub block: u64 = 0,
+}
+
+pub fn GET(_req: http.Request) -> (http.ResponseHead, GETState) {
+    (http.ResponseHead.ok(), GETState {})
+}
+
+pub fn GET_pull(mut state: GETState, mut out: std.bytes.Bytes) -> http.PullStep {
+    let block = [state.block.to_u8(); 8192]
+    out.push_bytes(block)
+    state.block += 1
+    if state.block == 256 { return .Done }
+    .More
+}
+
+pub fn GET_close(move state: GETState, reason: http.StreamCloseReason) needs { std.sys.Stdio } {
+    let tag = std.text.show(reason)
+    std.sys.Stdio.eprintln("payload ${tag} ${state.block}")
+}
