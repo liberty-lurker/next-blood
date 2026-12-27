@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'timers/promises'
 
 // @force-gate turbopack && !deploy
 describe('Blood response streaming', () => {
-  const { next } = nextTestSetup({ files: __dirname })
+  const { next, isNextDev } = nextTestSetup({ files: __dirname })
   const clients = new Set<IncomingMessage>()
 
   afterEach(() => {
@@ -112,4 +112,43 @@ describe('Blood response streaming', () => {
       expect(next.cliOutput).toContain('payload StreamCloseReason.Closed 256')
     })
   }, 180000)
+
+  if (isNextDev) {
+    it('drains a removed route until the active client disconnects', async () => {
+      const path = 'app/feed/route.blood'
+      const source = await next.readFile(path)
+      const start = next.cliOutput.length
+      const res = await partial('drain')
+      const manifest = JSON.parse(
+        await next.readFile('.next/dev/server/app-paths-manifest.json')
+      )
+      const { executable } = JSON.parse(
+        await next.readFile('.next/dev/server/' + manifest['/feed/route'])
+      )
+      const prefix = 'started ' + executable + ' '
+      expect(next.cliOutput).toContain(prefix)
+      const pid = parseInt(next.cliOutput.split(prefix).pop()!, 10)
+      expect(pid).toBeGreaterThan(0)
+      try {
+        await next.deleteFile(path)
+        await retry(async () => {
+          expect((await next.fetch('/feed')).status).toBe(404)
+        }, 30_000)
+        expect(res.destroyed).toBe(false)
+        expect(() => process.kill(pid, 0)).not.toThrow()
+        res.destroy()
+        await closed('drain', 'PeerClosed', 1)
+        await retry(async () => {
+          expect(next.cliOutput).toContain(`exited ${executable} ${pid} 0 null`)
+          expect(() => process.kill(pid, 0)).toThrow()
+        }, 30_000)
+        expect(next.cliOutput.slice(start)).not.toContain(
+          'conflicting effects for the same key'
+        )
+      } finally {
+        res.destroy()
+        await next.patchFile(path, source)
+      }
+    }, 180000)
+  }
 })
